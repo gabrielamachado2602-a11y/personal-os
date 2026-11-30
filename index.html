@@ -8297,7 +8297,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.57.0';
+const APP_VERSION = '3.57.1';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
@@ -16121,7 +16121,7 @@ renderCommandCenter = function () {
 };
 
 // ── v3.57.0 — Lista de compras do mês a partir do plano alimentar (Saúde) ──
-// Quantidades = porção do plano × quantas vezes a refeição acontece no mês − o que já tem em casa.
+// v3.57.1: quantidades pelo consumo real (notas + sobra); plano só como referência.
 // Preços começam vazios (vêm das notas fiscais / digitados). Embalagens padrão são estimativas editáveis.
 const SHOP_STORES = { atacado: 'Atacadista', granel: 'Granel', hiper: 'Hipermercado', fora: 'Fora do mercado' };
 const SHOP_MEALS = { cafe: 'Café da manhã', almoco: 'Almoço em casa', posMusc: 'Pós-treino musculação', lanche: 'Lanche (crepioca)', tkd: 'Treino de taekwondo', ceia: 'Ceia' };
@@ -16152,6 +16152,7 @@ const SHOP_ITEMS = [
   { k: 'cha', name: 'Chá verde (lanche do plano)', unit: 'un', uses: [['lanche', 1]], store: 'atacado', pkg: 10, off: true, note: 'sachês' },
 ];
 let _shopMonth = null;
+// v3.57.1: quantidades vêm do SEU consumo (notas fiscais + sobra), não da porção do plano. O plano fica só como referência.
 function shopPlan() {
   if (!Array.isArray(STATE.shopPlan)) STATE.shopPlan = [];
   let p = STATE.shopPlan.find(x => x.id === 'main');
@@ -16160,36 +16161,55 @@ function shopPlan() {
   return p;
 }
 function _shopDefMonth() { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7); }
+function _shopYmAdd(ym, n) { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
 function shopAutoCounts(ym) {
   const [y, m] = ym.split('-').map(Number), days = new Date(y, m, 0).getDate();
   let wd = 0; for (let i = 1; i <= days; i++) { const w = new Date(y, m - 1, i).getDay(); if (w && w !== 6) wd++; }
   const pres = Math.round(wd / 5), train = Math.round(days * 4 / 7);
-  return { cafe: days, almoco: wd - pres, posMusc: train, lanche: days, tkd: train, ceia: days,
-    _why: { cafe: `${days} dias do mês`, almoco: `${wd} dias úteis − ${pres} presenciais (fim de semana sem almoço)`, posMusc: '4 por semana', lanche: `${days} dias do mês`, tkd: '4 por semana', ceia: `${days} dias do mês` } };
+  return { cafe: days, almoco: wd - pres, posMusc: train, lanche: days, tkd: train, ceia: days };
 }
-function shopCounts(ym) { const a = shopAutoCounts(ym), p = shopPlan(), o = {}; Object.keys(SHOP_MEALS).forEach(k => { o[k] = p.counts[k] != null && p.counts[k] !== '' ? +p.counts[k] : a[k]; }); return o; }
-function shopItemCfg(it) { const c = shopPlan().items[it.k] || {}; return { on: c.on != null ? c.on : !it.off, pkg: +c.pkg || it.pkg, price: c.price != null && c.price !== '' ? +c.price : null, store: c.store || it.store }; }
+function shopItemCfg(it) { const c = shopPlan().items[it.k] || {}; return { on: c.on != null ? c.on : !it.off, pkg: +c.pkg || it.pkg, price: c.price != null && c.price !== '' ? +c.price : null, store: c.store || it.store, base: c.base != null && c.base !== '' ? +c.base : null }; }
+// Consumo de um mês fechado = tinha no início + comprou − sobrou (= \"tenho em casa\" do mês seguinte)
+function shopHistory(k, ym) {
+  const mo = shopPlan().months, out = [];
+  for (let i = 1; i <= 6; i++) {
+    const m = _shopYmAdd(ym, -i), nx = _shopYmAdd(m, 1), a = mo[m], b = mo[nx];
+    if (!a || !a.boughtQty || a.boughtQty[k] == null || !b || !b.pantry || b.pantry[k] == null) continue;
+    const used = (+((a.pantry || {})[k]) || 0) + (+a.boughtQty[k] || 0) - (+b.pantry[k] || 0);
+    if (used >= 0) out.push({ m, used });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
 function shopCompute(ym) {
-  const cnt = shopCounts(ym), mo = shopPlan().months[ym] || {}, pantry = mo.pantry || {}, bought = mo.bought || {};
+  const cnt = shopAutoCounts(ym), mo = shopPlan().months[ym] || {}, pantry = mo.pantry || {}, bought = mo.bought || {}, bq = mo.boughtQty || {};
   return SHOP_ITEMS.map(it => {
-    const cfg = shopItemCfg(it);
-    const need = it.uses.reduce((s, [meal, q]) => s + q * (cnt[meal] || 0), 0);
-    const have = +pantry[it.k] || 0, buy = Math.max(0, need - have);
-    const packs = cfg.pkg > 0 ? Math.ceil(buy / cfg.pkg - 1e-9) : 0;
-    return { it, cfg, need, have, buy, packs, cost: cfg.price != null ? packs * cfg.price : null, bought: !!bought[it.k],
-      from: it.uses.map(([meal, q]) => `${SHOP_MEALS[meal]}: ${q}${it.unit === 'g' ? ' g' : ' un'} × ${cnt[meal] || 0}`).join(' + ') };
+    const cfg = shopItemCfg(it), hist = shopHistory(it.k, ym);
+    const planRef = it.uses.reduce((s, [meal, q]) => s + q * (cnt[meal] || 0), 0);
+    let use = null, src = '';
+    if (hist.length) { use = hist.reduce((a, h) => a + h.used, 0) / hist.length; src = `média do que você usou (${hist.map(h => _shopQty(h.used, it.unit)).join(', ')})`; }
+    else if (cfg.base != null) { use = cfg.base; src = 'pelas notas fiscais / você'; }
+    const have = +pantry[it.k] || 0;
+    const buy = use == null ? null : Math.max(0, use - have);
+    const packs = buy == null ? null : (cfg.pkg > 0 ? Math.ceil(buy / cfg.pkg - 1e-9) : 0);
+    return { it, cfg, use, src, planRef, have, buy, packs, cost: cfg.price != null && packs != null ? packs * cfg.price : null,
+      bought: !!bought[it.k], boughtQty: bq[it.k] };
   });
 }
 function _shopQty(v, unit) { if (unit === 'un') return `${Math.round(v)} un`; return v >= 1000 ? `${(v / 1000).toFixed(2).replace('.', ',').replace(/,?0+$/, '')} kg` : `${Math.round(v)} g`; }
 function shopSet(path, val) {
   const p = shopPlan(), ym = _shopMonth || _shopDefMonth(), [a, b, c] = path.split('.');
-  if (a === 'counts') { if (val === '' || val == null) delete p.counts[b]; else p.counts[b] = +val; }
-  else if (a === 'item') { p.items[b] = p.items[b] || {}; p.items[b][c] = (c === 'on') ? !!val : (c === 'store' ? val : (val === '' ? null : +String(val).replace(',', '.'))); }
-  else if (a === 'pantry' || a === 'bought') { p.months[ym] = p.months[ym] || {}; p.months[ym][a] = p.months[ym][a] || {};
-    if (a === 'pantry') p.months[ym].pantry[b] = val === '' ? 0 : +String(val).replace(',', '.'); else p.months[ym].bought[b] = !!val; }
+  const num = v => v === '' || v == null ? null : +String(v).replace(',', '.');
+  if (a === 'item') { p.items[b] = p.items[b] || {}; p.items[b][c] = (c === 'on') ? !!val : (c === 'store' ? val : num(val)); }
+  else { p.months[ym] = p.months[ym] || {}; const M = p.months[ym];
+    if (a === 'pantry') { M.pantry = M.pantry || {}; if (num(val) == null) delete M.pantry[b]; else M.pantry[b] = num(val); }
+    if (a === 'boughtQty') { M.boughtQty = M.boughtQty || {}; if (num(val) == null) delete M.boughtQty[b]; else M.boughtQty[b] = num(val); }
+    if (a === 'bought') { M.bought = M.bought || {}; M.bought[b] = !!val; M.boughtQty = M.boughtQty || {};
+      if (val && M.boughtQty[b] == null) { const r = shopCompute(ym).find(x => x.it.k === b); if (r && r.packs) M.boughtQty[b] = r.packs * r.cfg.pkg; }
+      if (!val) delete M.boughtQty[b]; } }
   p.updatedAt = Date.now(); save(); _shopRerender();
 }
-function shopMonthShift(n) { const [y, m] = (_shopMonth || _shopDefMonth()).split('-').map(Number); const d = new Date(y, m - 1 + n, 1); _shopMonth = d.toISOString().slice(0, 7); _shopRerender(); }
+function shopMonthShift(n) { _shopMonth = _shopYmAdd(_shopMonth || _shopDefMonth(), n); _shopRerender(); }
 function _shopRerender() { const h = document.getElementById('shop-card-host'); if (h) { const open = [...h.querySelectorAll('details')].map(d => d.open); h.innerHTML = shopCardHTML(); [...h.querySelectorAll('details')].forEach((d, i) => { if (open[i] != null) d.open = open[i]; }); } }
 function shopCopy() {
   const ym = _shopMonth || _shopDefMonth(), rows = shopCompute(ym).filter(r => r.cfg.on && r.packs > 0);
@@ -16200,40 +16220,41 @@ function shopCopy() {
 function shopCardHTML() {
   const ym = _shopMonth || _shopDefMonth(), [y, m] = ym.split('-').map(Number);
   const mName = new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-  const auto = shopAutoCounts(ym), cnt = shopCounts(ym), p = shopPlan();
-  const rows = shopCompute(ym), on = rows.filter(r => r.cfg.on);
-  const priced = on.filter(r => r.cost != null), total = priced.reduce((s, r) => s + r.cost, 0), missing = on.filter(r => r.cost == null && r.packs > 0).length;
+  const prevName = new Date(y, m - 2, 1).toLocaleDateString('pt-BR', { month: 'long' });
+  const rows = shopCompute(ym), on = rows.filter(r => r.cfg.on), known = on.filter(r => r.use != null), unknown = on.filter(r => r.use == null);
+  const priced = known.filter(r => r.cost != null), total = priced.reduce((s, r) => s + r.cost, 0);
   let vr = 0; try { vr = finBenefitStats().credit || 0; } catch (e) {}
   const totalMkt = priced.filter(r => r.cfg.store !== 'fora').reduce((s, r) => s + r.cost, 0);
   const inp = (val, on, w, ph) => `<input class="form-input" style="width:${w}px;padding:2px 6px;height:28px" value="${val == null ? '' : val}" placeholder="${ph || ''}" onchange="${on}">`;
-  const counts = Object.keys(SHOP_MEALS).map(k => `<label class="text-xs" style="display:flex;align-items:center;gap:6px;margin:3px 0"><span style="width:160px">${SHOP_MEALS[k]}</span>
-    ${inp(p.counts[k] != null ? p.counts[k] : '', `shopSet('counts.${k}',this.value)`, 60, auto[k])}<span class="text-muted">vezes no mês ${p.counts[k] != null ? `(automático: ${auto[k]})` : `· ${auto._why[k]}`}</span></label>`).join('');
-  const store = s => { const rs = rows.filter(r => r.cfg.store === s && r.cfg.on); if (!rs.length) return '';
+  const store = s => { const rs = known.filter(r => r.cfg.store === s); if (!rs.length) return '';
     const sub = rs.filter(r => r.cost != null).reduce((a, r) => a + r.cost, 0);
     return `<div class="font-semibold text-sm mt-3 mb-1">${SHOP_STORES[s]}${sub ? ` · ${fmtBRL(sub)}` : ''}</div>` + rs.map(r => `
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--border)${r.bought ? ';opacity:.55' : ''}">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--border)${r.bought ? ';opacity:.6' : ''}">
         <input type="checkbox" ${r.bought ? 'checked' : ''} title="Comprado" onchange="shopSet('bought.${r.it.k}',this.checked)">
-        <span style="flex:1;min-width:150px" title="${_esc(r.from)}"><b>${_esc(r.it.name)}</b> <span class="text-xs text-muted">precisa ${_shopQty(r.need, r.it.unit)}${r.have ? ` − tem ${_shopQty(r.have, r.it.unit)}` : ''}</span>
-          <div class="text-xs text-muted">${_esc(r.from)}${r.it.note ? ' · ' + _esc(r.it.note) : ''}</div></span>
-        <span class="text-sm" style="min-width:90px"><b>${r.packs}</b> × ${_shopQty(r.cfg.pkg, r.it.unit)}</span>
+        <span style="flex:1;min-width:160px"><b>${_esc(r.it.name)}</b> <span class="text-xs text-muted">usa ~${_shopQty(r.use, r.it.unit)}/mês${r.have ? ` − tem ${_shopQty(r.have, r.it.unit)}` : ''}</span>
+          <div class="text-xs text-muted">${_esc(r.src)}</div></span>
+        <span class="text-sm" style="min-width:90px">${r.packs ? `<b>${r.packs}</b> × ${_shopQty(r.cfg.pkg, r.it.unit)}` : '<span class="text-muted">não precisa</span>'}</span>
         <span class="text-xs text-muted">tenho</span>${inp(r.have || '', `shopSet('pantry.${r.it.k}',this.value)`, 60, r.it.unit)}
+        ${r.bought ? `<span class="text-xs text-muted">comprei</span>${inp(r.boughtQty, `shopSet('boughtQty.${r.it.k}',this.value)`, 70, r.it.unit)}` : ''}
         <span class="text-xs text-muted">R$/emb.</span>${inp(r.cfg.price, `shopSet('item.${r.it.k}.price',this.value)`, 70, '—')}
         <span class="text-sm" style="min-width:70px;text-align:right">${r.cost != null ? fmtBRL(r.cost) : '—'}</span></div>`).join(''); };
   const cfgRows = rows.map(r => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:3px 0" class="text-xs">
-      <input type="checkbox" ${r.cfg.on ? 'checked' : ''} onchange="shopSet('item.${r.it.k}.on',this.checked)"><span style="width:200px">${_esc(r.it.name)}</span>
-      embalagem ${inp(r.cfg.pkg, `shopSet('item.${r.it.k}.pkg',this.value)`, 70)} ${r.it.unit}
-      <select class="form-input" style="width:140px;padding:2px 6px;height:28px" onchange="shopSet('item.${r.it.k}.store',this.value)">${Object.keys(SHOP_STORES).map(s => `<option value="${s}" ${s === r.cfg.store ? 'selected' : ''}>${SHOP_STORES[s]}</option>`).join('')}</select></div>`).join('');
+      <input type="checkbox" ${r.cfg.on ? 'checked' : ''} onchange="shopSet('item.${r.it.k}.on',this.checked)"><span style="width:190px">${_esc(r.it.name)}</span>
+      uso por mês ${inp(r.cfg.base, `shopSet('item.${r.it.k}.base',this.value)`, 70, '?')} ${r.it.unit}
+      · embalagem ${inp(r.cfg.pkg, `shopSet('item.${r.it.k}.pkg',this.value)`, 70)} ${r.it.unit}
+      <select class="form-input" style="width:140px;padding:2px 6px;height:28px" onchange="shopSet('item.${r.it.k}.store',this.value)">${Object.keys(SHOP_STORES).map(s => `<option value="${s}" ${s === r.cfg.store ? 'selected' : ''}>${SHOP_STORES[s]}</option>`).join('')}</select>
+      <span class="text-muted">(o plano prevê ${_shopQty(r.planRef, r.it.unit)})</span></div>`).join('');
   return `<div class="card mb-4">
     <div class="flex items-center justify-between mb-2" style="flex-wrap:wrap;gap:6px">
       <div class="font-semibold">🛒 Lista de compras do mês</div>
       <div class="flex items-center gap-1"><button class="btn btn-ghost btn-sm" onclick="shopMonthShift(-1)">‹</button><span class="text-sm" style="min-width:130px;text-align:center">${mName}</span><button class="btn btn-ghost btn-sm" onclick="shopMonthShift(1)">›</button>
       <button class="btn btn-ghost btn-sm" onclick="shopCopy()">Copiar lista</button></div></div>
-    <div class="text-xs text-muted mb-2">Quantidade = porção do plano × vezes que a refeição acontece no mês − o que você já tem em casa. Passe o dedo/mouse no item para ver a conta.</div>
-    <div class="text-sm mb-2">${priced.length ? `Total estimado: <b>${fmtBRL(total)}</b>${missing ? ` <span class="text-xs text-muted">(${missing} item(ns) sem preço)</span>` : ''}` : '<span class="text-muted">Sem preços ainda — preencha R$/emb. (ou mande as notas fiscais).</span>'}
-      ${vr && priced.length ? `<div class="text-xs mt-1">Mercado (sem "fora do mercado"): ${fmtBRL(totalMkt)} = <b>${Math.round(totalMkt / vr * 100)}%</b> do crédito médio do VR/VA (${fmtBRL(vr)}). Sobra para almoço presencial, café e delivery: <b style="color:${vr - totalMkt < 0 ? 'var(--danger)' : 'inherit'}">${fmtBRL(vr - totalMkt)}</b>.</div>` : ''}</div>
+    <div class="text-xs text-muted mb-2">Quanto comprar = quanto você usa por mês − o que sobrou de ${prevName} (\"tenho\"). O uso começa pelas notas fiscais e depois se ajusta sozinho: marque ✓ no que comprou e, no mês seguinte, diga quanto sobrou.</div>
+    ${known.length ? `<div class="text-sm mb-2">${priced.length ? `Total estimado: <b>${fmtBRL(total)}</b>` : '<span class="text-muted">Sem preços ainda.</span>'}
+      ${vr && priced.length ? `<div class="text-xs mt-1">Mercado (sem \"fora do mercado\"): ${fmtBRL(totalMkt)} = <b>${Math.round(totalMkt / vr * 100)}%</b> do crédito médio do VR/VA (${fmtBRL(vr)}). Sobra para almoço presencial, café e delivery: <b style="color:${vr - totalMkt < 0 ? 'var(--danger)' : 'inherit'}">${fmtBRL(vr - totalMkt)}</b>.</div>` : ''}</div>` : ''}
     ${Object.keys(SHOP_STORES).map(store).join('')}
-    <details class="mt-3"><summary class="text-sm" style="cursor:pointer">📅 Quantas vezes cada refeição no mês</summary><div class="mt-2">${counts}<div class="text-xs text-muted mt-1">Vazio = automático. O que você digitar vale para todos os meses.</div></div></details>
-    <details class="mt-2"><summary class="text-sm" style="cursor:pointer">⚙ Itens, embalagens e onde comprar</summary><div class="mt-2">${cfgRows}<div class="text-xs text-muted mt-1">Embalagens padrão são estimativas — ajuste para a que você compra.</div></div></details>
+    ${unknown.length ? `<div class="text-sm mt-3">${known.length ? '' : '<b>Ainda sem dados de consumo.</b> '}<span class="text-muted">Falta saber quanto você usa por mês de: ${unknown.map(r => _esc(r.it.name)).join(', ')}. Preencha em ⚙ abaixo (ou mande as notas fiscais).</span></div>` : ''}
+    <details class="mt-3"><summary class="text-sm" style="cursor:pointer">⚙ Itens, uso por mês, embalagens e onde comprar</summary><div class="mt-2">${cfgRows}<div class="text-xs text-muted mt-1">\"Uso por mês\" é o ponto de partida; quando houver histórico (comprei + sobrou), a média dos últimos meses passa a valer. Embalagens padrão são estimativas. \"O plano prevê\" é só referência.</div></div></details>
   </div>`;
 }
 const _origRenderSubAreaV357 = renderSubAreaPage;
