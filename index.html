@@ -8297,7 +8297,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.57.2';
+const APP_VERSION = '3.57.3';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
@@ -16266,6 +16266,7 @@ const _origRenderSubAreaV357 = renderSubAreaPage;
 renderSubAreaPage = function (subId) {
   _origRenderSubAreaV357.apply(this, arguments);
   if (subId !== _saudeSubId()) return;
+  if (!(STATE.settings && STATE.settings.shopListOn)) return; // v3.57.3: escondida a pedido da usuária (dados e código mantidos)
   const page = document.getElementById('page-subarea'); if (!page || page.querySelector('#shop-card-host')) return;
   const meal = page.querySelector('#meal-card-host'); const host = document.createElement('div'); host.id = 'shop-card-host'; host.innerHTML = shopCardHTML();
   if (meal) meal.insertAdjacentElement('afterend', host); else page.insertAdjacentElement('afterbegin', host);
