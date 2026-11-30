@@ -8297,7 +8297,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.55.1';
+const APP_VERSION = '3.56.0';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
@@ -16062,6 +16062,63 @@ navigate = function (page) {
 .md-sub{font-size:.66rem;color:var(--text2);white-space:nowrap}`;
   document.head.appendChild(st);
 })();
+
+// ── v3.56.0 — Última atualização sua (Command Center) + lista das últimas mudanças ──
+const _LAST_LABELS = { tasks: 'Tarefa', events: 'Compromisso', goals: 'Meta', habits: 'Hábito', habitLogs: 'Hábito marcado', inbox: 'Inbox',
+  books: 'Livro', areaNotes: 'Nota', performanceLogs: 'Caderneta', applications: 'Candidatura', finGoals: 'Meta financeira',
+  cycleLog: 'Ciclo', mealLog: 'Plano alimentar', bodyComp: 'Composição corporal', posts: 'Post', notes: 'Anotação', contacts: 'Contato' };
+function _lastTs(v) { if (v == null || v === '') return 0; if (typeof v === 'number') return v; const n = Date.parse(v); return isNaN(n) ? 0 : n; }
+function _lastUserChanges(limit) {
+  const out = [], now = Date.now() + 60000;
+  Object.keys(STATE).forEach(k => {
+    const arr = STATE[k]; if (!Array.isArray(arr) || k === 'dimensions' || k === 'customCategories' || k === 'goalLog') return;
+    arr.forEach(it => {
+      if (!it || typeof it !== 'object') return;
+      // feito pelo próprio app, não por você
+      if (k === 'events' && (it.autoReserved || it.workFill)) return;
+      if (k === 'transactions' && it.eventId && !it.eventManual) return;
+      const c = _lastTs(it.created || it.createdAt), u = _lastTs(it.updatedAt);
+      const ts = Math.max(c, u); if (!ts || ts > now) return;
+      let label = _LAST_LABELS[k] || k, name = it.title || it.desc || it.text || it.name || it.what || it.company || it.program || '';
+      if (k === 'transactions') { label = it.type === 'income' ? 'Receita' : 'Despesa'; name = `${it.desc || ''} · ${fmtBRL(+it.amount || 0)}${it.status === 'previsto' ? ' (previsto)' : ''}`; }
+      if (k === 'habitLogs') { const h = (STATE.habits || []).find(x => x.id === it.habitId); name = `${h ? h.title : ''} · ${formatDate(it.date)}`; }
+      out.push({ ts, label, name: String(name).slice(0, 70), edited: u && c && u - c > 60000 && u >= c });
+    });
+  });
+  return out.sort((a, b) => b.ts - a.ts).slice(0, limit || 20);
+}
+function _lastWhen(ts) {
+  const d = new Date(ts), hm = d.toTimeString().slice(0, 5), ds = d.toISOString ? new Date(ts - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
+  const t = todayStr();
+  if (ds === t) return `hoje às ${hm}`;
+  if (ds === _dateAdd(t, -1)) return `ontem às ${hm}`;
+  return `${formatDate(ds)} às ${hm}`;
+}
+function openLastChanges() {
+  let m = document.getElementById('modal-lastchanges');
+  if (!m) { document.body.insertAdjacentHTML('beforeend', `<div class="modal-overlay hidden" id="modal-lastchanges"><div class="modal" style="max-width:520px">
+    <div class="modal-header"><span class="modal-title">Suas últimas atualizações</span><button class="btn-icon" onclick="closeModal('modal-lastchanges')">✕</button></div>
+    <div id="lastchanges-body"></div></div></div>`); m = document.getElementById('modal-lastchanges'); }
+  const rows = _lastUserChanges(30);
+  const saved = +localStorage.getItem('personalOS2027_savedAt_ms') || 0;
+  document.getElementById('lastchanges-body').innerHTML =
+    `<div class="text-xs text-muted mb-3">O que você criou ou editou por último (em qualquer aparelho que sincronizou). Ficam de fora as reservas automáticas da agenda e os previstos que o app lança sozinho.${saved ? ` Último salvamento neste aparelho: ${_lastWhen(saved)}.` : ''}</div>` +
+    (rows.length ? rows.map(r => `<div class="flex gap-2 text-sm" style="padding:6px 0;border-bottom:1px solid var(--border)">
+      <span class="text-xs text-muted" style="width:110px;flex-shrink:0">${_lastWhen(r.ts)}</span>
+      <span style="flex:1"><b>${r.label}</b>${r.edited ? ' <span class="text-xs text-muted">(editado)</span>' : ''} ${_esc(r.name)}</span></div>`).join('')
+      : '<div class="text-sm text-muted">Nada registrado ainda.</div>');
+  openModal('modal-lastchanges');
+}
+const _origRenderCCV356 = renderCommandCenter;
+renderCommandCenter = function () {
+  const r = _origRenderCCV356.apply(this, arguments);
+  try {
+    const pg = document.getElementById('page-dashboard'); const old = document.getElementById('cc-lastupd'); if (old) old.remove();
+    const bar = pg && pg.querySelector('.cc-head'); const last = _lastUserChanges(1)[0];
+    if (bar) bar.insertAdjacentHTML('afterend', `<div id="cc-lastupd" class="text-xs text-muted" style="margin:0 0 10px;cursor:pointer" onclick="openLastChanges()" title="Ver suas últimas atualizações">📝 ${last ? `Sua última atualização: <b>${_lastWhen(last.ts)}</b> — ${last.label}${last.edited ? ' editado(a)' : ''}: ${_esc(last.name)}` : 'Nenhuma atualização registrada ainda'} · <u>ver as últimas</u></div>`);
+  } catch (e) { console.warn(e); }
+  return r;
+};
 
 // ── v3.40.0 patch: injectar cards de Ciclo e Alimentação ──────────────────
 const _origRenderSubAreaV340 = renderSubAreaPage;
