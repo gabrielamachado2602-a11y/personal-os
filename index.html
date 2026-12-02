@@ -2377,6 +2377,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       <input type="text" class="inp" id="modal-cycle-notes" placeholder="Cólica forte, TPM intensa...">
     </div>
     <div class="modal-actions">
+      <button class="btn btn-ghost" id="modal-cycle-del" style="margin-right:auto;color:#B04040;display:none" onclick="deleteCycleEntry(document.getElementById('modal-cycle-id').value)">Excluir</button>
       <button class="btn btn-ghost" onclick="closeModal('modal-cycle')">Cancelar</button>
       <button class="btn btn-primary" onclick="saveCycleEntry()">Salvar</button>
     </div>
@@ -3184,13 +3185,19 @@ function cycleCardHTML() {
   const nextPeriod = new Date(lastStart + 'T12:00:00');
   nextPeriod.setDate(nextPeriod.getDate() + cycleLen);
   const nextStr = nextPeriod.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
-  const histRows = [...logs].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4).map(l=>{
+  const _cyRow = l => {
     const dur = l.duration ? `${l.duration} dias` : '';
     const len = l.cycleLen ? `ciclo ${l.cycleLen}d` : '';
-    return `<div class="flex justify-between text-xs text-muted py-1" style="border-bottom:1px solid var(--border)">
-      <span>${formatDate(l.date)}</span><span>${[dur,len].filter(Boolean).join(' · ')}</span>
+    return `<div class="flex justify-between items-center text-xs text-muted py-1" style="border-bottom:1px solid var(--border);gap:8px">
+      <span style="cursor:pointer" onclick="openCycleModal('${l.id}')">${formatDate(l.date)}</span>
+      <span style="flex:1;text-align:right;cursor:pointer" onclick="openCycleModal('${l.id}')">${[dur,len].filter(Boolean).join(' · ')}${l.notes ? ' · 📝' : ''}</span>
+      <button class="btn-icon" title="Editar" onclick="openCycleModal('${l.id}')">✎</button>
+      <button class="btn-icon" title="Excluir" onclick="deleteCycleEntry('${l.id}')">✕</button>
     </div>`;
-  }).join('');
+  };
+  const _cySorted = [...logs].sort((a,b)=>b.date.localeCompare(a.date));
+  const histRows = _cySorted.slice(0,4).map(_cyRow).join('')
+    + (_cySorted.length > 4 ? `<details class="mt-1"><summary class="text-xs text-muted" style="cursor:pointer">Ver todos (${_cySorted.length})</summary>${_cySorted.slice(4).map(_cyRow).join('')}</details>` : '');
   return `<div class="card mb-3">
     <div class="flex items-center justify-between mb-2">
       <div class="font-semibold">🔴 Ciclo Menstrual</div>
@@ -3220,6 +3227,8 @@ function openCycleModal(id) {
   document.getElementById('modal-cycle-duration').value = ex?.duration||'';
   document.getElementById('modal-cycle-len').value = ex?.cycleLen||28;
   document.getElementById('modal-cycle-notes').value = ex?.notes||'';
+  const _del = document.getElementById('modal-cycle-del'); if (_del) _del.style.display = ex ? '' : 'none';
+  const _ttl = document.querySelector('#modal-cycle .modal-title'); if (_ttl) _ttl.textContent = ex ? '🔴 Editar ciclo' : '🔴 Registrar início do ciclo';
   openModal('modal-cycle');
 }
 function saveCycleEntry() {
@@ -3239,9 +3248,10 @@ function saveCycleEntry() {
   showToast('🔴 Ciclo registrado!');
 }
 function deleteCycleEntry(id) {
-  if (!confirm('Excluir este registro de ciclo?')) return;
+  if (!id || !confirm('Excluir este registro de ciclo?')) return;
   STATE.cycleLog = (STATE.cycleLog||[]).filter(x=>x.id!==id);
   save();
+  closeModal('modal-cycle');
   if (currentPage==='subarea') renderSubAreaPage(currentSubId);
 }
 
@@ -8297,7 +8307,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.58.3';
+const APP_VERSION = '3.58.4';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
