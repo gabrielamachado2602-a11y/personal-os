@@ -3255,95 +3255,335 @@ function deleteCycleEntry(id) {
   if (currentPage==='subarea') renderSubAreaPage(currentSubId);
 }
 
-// ── ALIMENTAÇÃO — CHECKLIST DO PLANO ─────────────────────────────────────────
+// ── ALIMENTAÇÃO — CHECKLIST DO PLANO (v3.59.0 — por item) ───────────────────
+
+// Plano prescrito por Elaine de Souza (Nutricionista) em 19/09/2026.
+// Calorias pesquisadas individualmente (TACO / FatSecret BR) — sem regra de 3.
+// Itens com opções (proteína do almoço etc.) ficam agrupados: só uma opção fica
+// marcada por vez. Adicionar item extra via botão "+ extra".
 const MEAL_PLAN = [
-  { id:'cafe',      label:'☕ Café da manhã', time:'08:00', kcal:290 },
-  { id:'almoco',    label:'🍽 Almoço',         time:'11:30', kcal:407 },
-  { id:'pos1',      label:'🥤 Pós-treino 1',   time:'13:30', kcal:193 },
-  { id:'lanche',    label:'🫓 Lanche',          time:'16:30', kcal:420 },
-  { id:'intra',     label:'⚡ Intratreino',     time:'20:00', kcal:48  },
-  { id:'pos2',      label:'💪 Pós-treino 2',   time:'21:00', kcal:185 },
-  { id:'ceia',      label:'🌙 Ceia',            time:'21:30', kcal:284 }
+  {
+    id: 'cafe',
+    label: '☕ Café da manhã',
+    time: '08:00',
+    items: [
+      { id:'cafe_cafe',  name:'Café',                  portion:'80 ml', kcal:2  },
+      { id:'cafe_leite', name:'Leite desnatado em pó', portion:'20 g',  kcal:72 }
+    ]
+  },
+  {
+    id: 'almoco',
+    label: '🍽 Almoço',
+    time: '11:30',
+    items: [
+      { id:'alm_alface',  name:'Alface',       portion:'40 g', kcal:5 },
+      { id:'alm_tomate',  name:'Tomate cereja', portion:'60 g', kcal:9 },
+      {
+        id:'alm_legume', name:'Legume (opção)', portion:'', kcal:0,
+        options:[
+          { id:'alm_chuchu',    name:'Chuchu cozido',            portion:'90 g',  kcal:17 },
+          { id:'alm_abobrinha', name:'Abobrinha italiana cozida', portion:'140 g', kcal:21 }
+        ]
+      },
+      {
+        id:'alm_proteina', name:'Proteína (opção)', portion:'', kcal:0,
+        options:[
+          { id:'alm_sobrecoxa', name:'Sobrecoxa s/ pele assada',  portion:'75 g', kcal:175 },
+          { id:'alm_file',      name:'Filé de frango grelhado',    portion:'75 g', kcal:119 },
+          { id:'alm_alcatra',   name:'Alcatra s/ gordura grelhada',portion:'75 g', kcal:181 },
+          { id:'alm_carneseca', name:'Carne seca cozida',          portion:'75 g', kcal:235 }
+        ]
+      },
+      {
+        id:'alm_carbo', name:'Carboidrato (opção)', portion:'', kcal:0,
+        options:[
+          { id:'alm_batata_ing',  name:'Batata inglesa cozida',   portion:'120 g', kcal:62 },
+          { id:'alm_batata_doce', name:'Batata doce cozida',      portion:'80 g',  kcal:61 },
+          { id:'alm_arroz',       name:'Arroz branco cozido',     portion:'50 g',  kcal:64 },
+          { id:'alm_macarrao',    name:'Macarrão de arroz cozido',portion:'50 g',  kcal:55 }
+        ]
+      },
+      {
+        id:'alm_leguminosa', name:'Leguminosa (opção)', portion:'', kcal:0,
+        options:[
+          { id:'alm_feijao',    name:'Feijão preto cozido', portion:'130 g', kcal:100 },
+          { id:'alm_graodebico',name:'Grão de bico cozido', portion:'90 g',  kcal:148 },
+          { id:'alm_lentilha',  name:'Lentilha cozida',     portion:'70 g',  kcal:65  },
+          { id:'alm_ervilha',   name:'Ervilha enlatada',    portion:'76 g',  kcal:56  }
+        ]
+      },
+      {
+        id:'alm_folha', name:'Folha refogada (opção)', portion:'', kcal:0,
+        options:[
+          { id:'alm_couve',  name:'Couve manteiga refogada', portion:'40 g', kcal:36 },
+          { id:'alm_rucula', name:'Rúcula crua',              portion:'48 g', kcal:12 }
+        ]
+      },
+      { id:'alm_milho',  name:'Milho verde enlatado', portion:'17 g', kcal:17 },
+      { id:'alm_azeite', name:'Azeite de oliva',       portion:'5 ml', kcal:45 }
+    ]
+  },
+  {
+    id: 'pos1',
+    label: '🥤 Pós-treino musculação',
+    time: '13:30',
+    note: 'Consumir quando treinar musculação',
+    items: [
+      { id:'pos1_iogurte', name:'Iogurte natural',          portion:'170 ml', kcal:122 },
+      { id:'pos1_mel',     name:'Mel',                       portion:'15 g',   kcal:46  },
+      { id:'pos1_whey',    name:'Whey protein concentrado',  portion:'34 g',   kcal:125 }
+    ]
+  },
+  {
+    id: 'lanche',
+    label: '🫓 Lanche',
+    time: '16:30',
+    items: [
+      {
+        id:'lan_principal', name:'Prato principal (opção)', portion:'', kcal:0,
+        options:[
+          { id:'lan_torta',    name:'Torta de frango',                  portion:'91 g',   kcal:179 },
+          { id:'lan_pqfit',    name:'Pão de queijo fit',                portion:'81 g',   kcal:249 },
+          { id:'lan_pbd',      name:'Pão de batata doce',               portion:'58 g',   kcal:122 },
+          { id:'lan_crepioca', name:'Crepioca (ovo + tapioca + aveia)', portion:'1 un',   kcal:187 }
+        ]
+      },
+      { id:'lan_uvapassa', name:'Uva passa',               portion:'18 g', kcal:54  },
+      { id:'lan_castanha', name:'Castanha-do-Brasil crua', portion:'16 g', kcal:103 },
+      {
+        id:'lan_proteina', name:'Proteína (opção)', portion:'', kcal:0,
+        options:[
+          { id:'lan_frango25',  name:'Frango desfiado (25 g)',   portion:'25 g',   kcal:41  },
+          { id:'lan_frango50',  name:'Frango desfiado (50 g)',   portion:'50 g',   kcal:82  },
+          { id:'lan_ovo_coz',   name:'Ovo cozido (2 grandes)',   portion:'110 g',  kcal:161 },
+          { id:'lan_ovo_frito', name:'Ovo frito/mexido',         portion:'50 g',   kcal:92  },
+          { id:'lan_acem',      name:'Acém s/ gordura cozido',   portion:'27.5 g', kcal:59  }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'intra',
+    label: '⚡ Intratreino taekwondo',
+    time: '20:00',
+    note: 'Consumir durante o treino de taekwondo',
+    items: [
+      { id:'intra_mel',    name:'Mel',       portion:'30 g', kcal:91 },
+      { id:'intra_psylli', name:'Psyllium',  portion:'10 g', kcal:35 }
+    ]
+  },
+  {
+    id: 'pos2',
+    label: '💪 Pós-treino taekwondo',
+    time: '21:00',
+    note: 'Consumir após o treino de taekwondo',
+    items: [
+      { id:'pos2_whey',     name:'Whey protein concentrado', portion:'34 g', kcal:125 },
+      { id:'pos2_uvapassa', name:'Uva passa',                portion:'18 g', kcal:54  }
+    ]
+  },
+  {
+    id: 'ceia',
+    label: '🌙 Ceia',
+    time: '21:30',
+    items: [
+      { id:'ceia_rap10',  name:'Rap10 fibras',          portion:'40 g (1 un)', kcal:109 },
+      { id:'ceia_frango', name:'Frango desfiado cozido',portion:'50 g',        kcal:82  },
+      { id:'ceia_ricota', name:'Creme de ricota',        portion:'20 g',       kcal:30  },
+      { id:'ceia_alface', name:'Alface',                 portion:'20 g',       kcal:3   },
+      { id:'ceia_tomate', name:'Tomate cereja',          portion:'30 g',       kcal:5   }
+    ]
+  }
 ];
 const MEAL_KCAL_TARGET = 1600;
+
 function mealGetLog(date) {
   return (STATE.mealLog||[]).find(x=>x.date===date) || null;
 }
-function mealSaveLog(date, meals) {
+
+function mealSaveLog(date, items, extras) {
   if (!STATE.mealLog) STATE.mealLog = [];
   const ex = STATE.mealLog.findIndex(x=>x.date===date);
-  const rec = { date, meals, _mt: Date.now() };
+  const rec = { date, items: items||{}, extras: extras||[], _mt: Date.now() };
   if (ex>=0) STATE.mealLog[ex]=rec; else STATE.mealLog.push(rec);
   save();
 }
-function mealKcalEstimate(meals) {
-  if (!meals) return 0;
-  return MEAL_PLAN.reduce((sum,m) => {
-    const s = meals[m.id];
-    if (!s || s==='pulei') return sum;
-    if (s==='segui') return sum + m.kcal;
-    if (s==='adaptei') return sum + Math.round(m.kcal * 0.8);
-    return sum;
-  }, 0);
-}
-function mealChecklistCardHTML(date) {
+
+function mealKcalConsumed(date) {
   const log = mealGetLog(date);
-  const meals = log?.meals || {};
-  const kcal = mealKcalEstimate(meals);
-  const pct = Math.min(100, Math.round(kcal / MEAL_KCAL_TARGET * 100));
-  const filled = MEAL_PLAN.filter(m=>meals[m.id]).length;
-  const statusColor = kcal > 0 ? (pct > 110 ? '#C06060' : pct >= 70 ? '#5C8C5C' : '#B08A30') : 'var(--muted)';
-  const rows = MEAL_PLAN.map(m => {
-    const v = meals[m.id] || '';
-    const note = meals[m.id+'_note'] || '';
-    const opts = [
-      { val:'segui',   label:'✓ Segui',   color:'#5C8C5C' },
-      { val:'adaptei', label:'~ Adaptei', color:'#B08A30' },
-      { val:'pulei',   label:'✗ Pulei',   color:'#C06060' }
-    ];
-    return `<div class="meal-row" style="display:flex;flex-direction:column;gap:4px;padding:8px 0;border-bottom:1px solid var(--border)">
-      <div class="flex items-center justify-between">
-        <div class="text-sm font-semibold">${m.label} <span class="text-xs text-muted">${m.time}</span></div>
-        <div class="flex gap-1">
-          ${opts.map(o=>`<button onclick="mealToggle('${date}','${m.id}','${o.val}')"
-            style="font-size:.7rem;padding:2px 7px;border:1.5px solid ${v===o.val?o.color:'var(--border)'};border-radius:12px;background:${v===o.val?o.color+'22':'transparent'};color:${v===o.val?o.color:'var(--text)'};cursor:pointer">${o.label}</button>`).join('')}
-        </div>
-      </div>
-      ${v==='adaptei'?`<input class="inp" placeholder="O que foi diferente? (opcional)" value="${_esc(note)}"
-        onchange="mealSetNote('${date}','${m.id}',this.value)"
-        style="font-size:.75rem;padding:3px 8px;height:28px">`:''}`
-    + `</div>`;
-  }).join('');
-  const kcalBar = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
-    <div style="flex:1;height:8px;background:var(--border);border-radius:4px;overflow:hidden">
-      <div style="width:${pct}%;height:100%;background:${statusColor};transition:width .3s;border-radius:4px"></div>
-    </div>
-    <div class="text-xs" style="color:${statusColor};white-space:nowrap">${kcal} / ${MEAL_KCAL_TARGET} kcal</div>
-  </div>`;
-  return `<div class="card mb-3" id="meal-checklist-card">
-    <div class="flex items-center justify-between mb-2">
-      <div class="font-semibold">🥗 Plano Alimentar</div>
-      <div class="text-xs text-muted">${filled}/${MEAL_PLAN.length} refeições</div>
-    </div>
-    ${kcalBar}${rows}
-  </div>`;
+  if (!log) return 0;
+  const checked = log.items || {};
+  let total = 0;
+  MEAL_PLAN.forEach(m => {
+    m.items.forEach(it => {
+      if (it.options) it.options.forEach(o => { if (checked[o.id]) total += o.kcal; });
+      else if (checked[it.id]) total += it.kcal;
+    });
+  });
+  (log.extras||[]).forEach(e => { total += (e.kcal||0); });
+  return total;
 }
-function mealToggle(date, mealId, val) {
+
+function mealToggleItem(date, itemId, groupId) {
   const log = mealGetLog(date);
-  const meals = { ...(log?.meals||{}) };
-  meals[mealId] = meals[mealId]===val ? '' : val;
-  mealSaveLog(date, meals);
+  const items = { ...(log?.items||{}) };
+  const extras = [...(log?.extras||[])];
+  if (groupId) {
+    const meal = MEAL_PLAN.find(m => m.items.some(it => it.id === groupId));
+    const group = meal?.items.find(it => it.id === groupId);
+    if (group?.options) {
+      const wasOn = !!items[itemId];
+      group.options.forEach(o => { delete items[o.id]; });
+      if (!wasOn) items[itemId] = true;
+    }
+  } else {
+    items[itemId] = !items[itemId];
+    if (!items[itemId]) delete items[itemId];
+  }
+  mealSaveLog(date, items, extras);
+  mealRefreshCard(date);
+}
+
+function mealAddExtra(date) {
+  const log = mealGetLog(date);
+  const items = { ...(log?.items||{}) };
+  const extras = [...(log?.extras||[])];
+  const nameEl = document.getElementById('meal-extra-name');
+  const kcalEl = document.getElementById('meal-extra-kcal');
+  const name = nameEl?.value?.trim();
+  const kcal = parseInt(kcalEl?.value||'0', 10);
+  if (!name || !kcal) { toast('Preencha o nome e as kcal do extra'); return; }
+  extras.push({ id: 'x_'+(Date.now()), name, kcal });
+  mealSaveLog(date, items, extras);
+  mealRefreshCard(date);
+}
+
+function mealRemoveExtra(date, extraId) {
+  const log = mealGetLog(date);
+  const items = { ...(log?.items||{}) };
+  const extras = (log?.extras||[]).filter(e => e.id !== extraId);
+  mealSaveLog(date, items, extras);
+  mealRefreshCard(date);
+}
+
+function mealRefreshCard(date) {
   const host = document.getElementById('meal-card-host');
   if (host) { host.innerHTML = mealChecklistCardHTML(date); return; }
   const card = document.getElementById('meal-checklist-card');
-  if (card) { const p = card.parentNode; const tmp = document.createElement('div'); tmp.innerHTML = mealChecklistCardHTML(date); p.replaceChild(tmp.firstChild, card); }
+  if (card) {
+    const p = card.parentNode;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = mealChecklistCardHTML(date);
+    p.replaceChild(tmp.firstChild, card);
+  }
 }
-function mealSetNote(date, mealId, val) {
+
+function mealChecklistCardHTML(date) {
   const log = mealGetLog(date);
-  const meals = { ...(log?.meals||{}) };
-  meals[mealId+'_note'] = val;
-  mealSaveLog(date, meals);
+  const checked = log?.items || {};
+  const extras = log?.extras || [];
+  const kcal = mealKcalConsumed(date);
+  const pct = Math.min(100, Math.round(kcal / MEAL_KCAL_TARGET * 100));
+  const statusColor = kcal > 0 ? (pct > 110 ? '#C06060' : pct >= 70 ? '#5C8C5C' : '#B08A30') : 'var(--muted)';
+
+  const mealsWithAny = MEAL_PLAN.filter(m => m.items.some(it => {
+    if (it.options) return it.options.some(o => checked[o.id]);
+    return checked[it.id];
+  })).length;
+
+  const kcalBar = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+    <div style="flex:1;height:8px;background:var(--border);border-radius:4px;overflow:hidden">
+      <div style="width:${pct}%;height:100%;background:${statusColor};transition:width .3s;border-radius:4px"></div>
+    </div>
+    <div class="text-xs" style="color:${statusColor};white-space:nowrap;font-weight:600">${kcal} / ${MEAL_KCAL_TARGET} kcal</div>
+  </div>`;
+
+  const mealsHTML = MEAL_PLAN.map(m => {
+    const mealKcal = m.items.reduce((s, it) => {
+      if (it.options) return s + (it.options.find(o => checked[o.id])?.kcal || 0);
+      return s + (checked[it.id] ? it.kcal : 0);
+    }, 0);
+
+    const itemsHTML = m.items.map(it => {
+      if (it.options) {
+        const selectedOpt = it.options.find(o => checked[o.id]);
+        const optsHTML = it.options.map(o => {
+          const on = !!checked[o.id];
+          return `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;cursor:pointer"
+            onclick="mealToggleItem('${date}','${o.id}','${it.id}')">
+            <div style="width:16px;height:16px;border-radius:50%;border:2px solid ${on?'#A07040':'var(--border)'};background:${on?'#A07040':'transparent'};flex-shrink:0;display:flex;align-items:center;justify-content:center">
+              ${on?'<div style="width:7px;height:7px;border-radius:50%;background:#fff"></div>':''}
+            </div>
+            <span class="text-xs" style="flex:1;color:${on?'var(--text)':'var(--muted)'}">${o.name}</span>
+            <span class="text-xs" style="color:var(--muted)">${o.portion}</span>
+            <span class="text-xs" style="color:${on?'#A07040':'var(--muted)'};font-weight:${on?600:400};min-width:38px;text-align:right">${o.kcal} kcal</span>
+          </div>`;
+        }).join('');
+        return `<details style="margin:4px 0" ${selectedOpt?'':'open'}>
+          <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;user-select:none">
+            <span style="font-size:.8rem;color:var(--muted)">▸</span>
+            <span class="text-xs" style="flex:1;font-style:italic;color:var(--muted)">${selectedOpt?selectedOpt.name:it.name}</span>
+            ${selectedOpt?`<span class="text-xs" style="color:#A07040;font-weight:600">${selectedOpt.kcal} kcal</span>`:'<span class="text-xs" style="color:var(--muted)">escolher</span>'}
+          </summary>
+          <div style="padding:4px 0 0 22px">${optsHTML}</div>
+        </details>`;
+      }
+      const on = !!checked[it.id];
+      return `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;cursor:pointer"
+        onclick="mealToggleItem('${date}','${it.id}','')">
+        <div style="width:16px;height:16px;border-radius:3px;border:2px solid ${on?'#A07040':'var(--border)'};background:${on?'#A07040':'transparent'};flex-shrink:0;display:flex;align-items:center;justify-content:center">
+          ${on?'<svg width="10" height="8" viewBox="0 0 10 8" fill="none"><path d="M1 4L4 7L9 1" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>':''}
+        </div>
+        <span class="text-xs" style="flex:1;color:${on?'var(--text)':'var(--muted)'}">${it.name}</span>
+        <span class="text-xs" style="color:var(--muted)">${it.portion}</span>
+        <span class="text-xs" style="color:${on?'#A07040':'var(--muted)'};font-weight:${on?600:400};min-width:38px;text-align:right">${it.kcal} kcal</span>
+      </div>`;
+    }).join('');
+
+    const mealNote = m.note ? `<div class="text-xs" style="color:var(--muted);font-style:italic;margin-bottom:4px">${m.note}</div>` : '';
+
+    return `<details class="meal-section" style="border-bottom:1px solid var(--border);padding:8px 0" open>
+      <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;user-select:none">
+        <div style="font-size:.85rem;font-weight:600;flex:1">${m.label} <span class="text-xs text-muted" style="font-weight:400">${m.time}</span></div>
+        <div class="text-xs" style="color:${mealKcal>0?'#A07040':'var(--muted)'};font-weight:600">${mealKcal>0?mealKcal+' kcal':''}</div>
+      </summary>
+      <div style="padding:6px 0 2px 0">${mealNote}${itemsHTML}</div>
+    </details>`;
+  }).join('');
+
+  const extrasHTML = extras.map(e =>
+    `<div style="display:flex;align-items:center;gap:6px;padding:3px 0">
+      <span class="text-xs" style="flex:1;color:var(--text)">➕ ${_esc(e.name)}</span>
+      <span class="text-xs" style="color:#A07040;font-weight:600">${e.kcal} kcal</span>
+      <button onclick="mealRemoveExtra('${date}','${e.id}')"
+        style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:.85rem;padding:0 2px">✕</button>
+    </div>`
+  ).join('');
+
+  const extrasSection = `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)">
+    <div class="text-xs text-muted" style="margin-bottom:6px;font-weight:600;letter-spacing:.04em">EXTRAS DO DIA</div>
+    ${extrasHTML}
+    <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
+      <input id="meal-extra-name" class="inp" placeholder="O que comeu/bebeu?" style="flex:2;min-width:120px;font-size:.75rem;padding:4px 8px;height:30px">
+      <input id="meal-extra-kcal" class="inp" type="number" placeholder="kcal" style="width:68px;font-size:.75rem;padding:4px 8px;height:30px">
+      <button onclick="mealAddExtra('${date}')" class="btn btn-sm" style="height:30px;font-size:.75rem;padding:0 10px;background:var(--accent);color:#fff;border:none;border-radius:8px">+ Add</button>
+    </div>
+  </div>`;
+
+  return `<div class="card mb-3" id="meal-checklist-card">
+    <div class="flex items-center justify-between mb-2">
+      <div class="font-semibold">🥗 Plano Alimentar</div>
+      <div class="text-xs text-muted">${mealsWithAny}/${MEAL_PLAN.length} refeições</div>
+    </div>
+    ${kcalBar}
+    ${mealsHTML}
+    ${extrasSection}
+  </div>`;
 }
+
+// Compatibilidade com logs antigos (v3.58.x usava meals:{id:'segui'/'adaptei'/'pulei'})
+function mealToggle(date, mealId, val) { mealRefreshCard(date); }
+function mealSetNote(date, mealId, val) {}
 // Notificação de alimentação às 21h
 function notifScheduleMeals() {
   if (!notifIsEnabled() || STATE.settings.notifMealsEnabled === false) return;
@@ -3357,9 +3597,12 @@ function notifScheduleMeals() {
     if (!notifIsEnabled()) return;
     const today = new Date().toISOString().slice(0,10);
     const log = mealGetLog(today);
-    const filled = log ? MEAL_PLAN.filter(m=>log.meals?.[m.id]).length : 0;
-    if (filled >= MEAL_PLAN.length) return; // já preencheu tudo
-    notifSend('🥗 Plano alimentar', `${MEAL_PLAN.length - filled} refeição(ões) ainda não registrada(s) hoje.`, 'meal-reminder');
+    const mealsMarked = log ? MEAL_PLAN.filter(m => m.items.some(it => {
+      if (it.options) return it.options.some(o => log.items?.[o.id]);
+      return log.items?.[it.id];
+    })).length : 0;
+    if (mealsMarked >= MEAL_PLAN.length) return; // já marcou tudo
+    notifSend('🥗 Plano alimentar', `${MEAL_PLAN.length - mealsMarked} refeição(ões) ainda não registrada(s) hoje.`, 'meal-reminder');
   }, delay);
 }
 
@@ -8307,7 +8550,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.58.4';
+const APP_VERSION = '3.59.0';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
