@@ -8550,7 +8550,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.59.0';
+const APP_VERSION = '3.60.0';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
@@ -8786,6 +8786,8 @@ function renderPipeline() {
       ${a.program ? `<div class="text-xs text-muted" style="margin-top:2px">${_esc(a.program)}</div>` : ''}
       ${a.nextStep || a.nextDate ? `<div class="text-xs" style="margin-top:8px;color:${dateColor}">▸ ${_esc(a.nextStep || 'Próxima etapa')}${a.nextDate ? ` · ${formatDate(a.nextDate)} (${_whenLabel(a.nextDate)})` : ''}</div>` : ''}
       ${a.stage === 'interesse' && a.deadline ? `<div class="text-xs" style="margin-top:4px;color:${dl !== null && dl <= 5 ? 'var(--danger)' : 'var(--text3)'}">Inscrição até ${formatDate(a.deadline)}${dl !== null && dl >= 0 ? ` (${_whenLabel(a.deadline)})` : ''}</div>` : ''}
+      ${a.briefing && a.briefing.warnings && a.briefing.warnings.length ? `<div style="margin-top:4px">${a.briefing.warnings.map(w=>`<div style="font-size:.75rem;font-weight:600;color:var(--danger)">${w}</div>`).join('')}</div>` : ''}
+      ${a.briefing && a.briefing.items && a.briefing.items.length ? (() => { const done = a.briefing.items.filter(i=>i.done).length; const total = a.briefing.items.length; return `<div class="text-xs" style="margin-top:4px;color:var(--text3)">📋 Preparação: ${done}/${total} ${done===total?'✅':''}</div>`; })() : ''}
       <div style="display:flex;gap:4px;margin-top:10px;align-items:center" onclick="event.stopPropagation()">
         <button class="btn btn-ghost btn-sm" style="padding:2px 8px" ${i === 0 ? 'disabled' : ''} onclick="moveApplication('${a.id}',-1)" title="Voltar etapa">◀</button>
         <button class="btn btn-ghost btn-sm" style="padding:2px 8px" onclick="openPrepModal('${a.id}')" title="Preparar esta etapa">🎯 Preparar</button>
@@ -8838,6 +8840,144 @@ function renderPipeline() {
   `;
 }
 
+// ── Análise de edital (v3.60.0) ──────────────────────────────────────────────
+function _parseEdital(text) {
+  const result = { deadline: null, items: [], warnings: [] };
+  if (!text || text.trim().length < 20) return result;
+
+  const t = text;
+
+  // ── Datas ────────────────────────────────────────────────────────────────
+  // "até 15/01/2027", "até 15 de janeiro de 2027", "encerram em ...", "prazo: ..."
+  const MONTHS = { jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,nov:11,dez:12,
+    janeiro:1,fevereiro:2,março:3,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,
+    setembro:9,outubro:10,novembro:11,dezembro:12 };
+  const toISO = (d,m,y) => { const mm=String(m).padStart(2,'0'),dd=String(d).padStart(2,'0'); return `${y}-${mm}-${dd}`; };
+
+  // dd/mm/yyyy ou dd-mm-yyyy
+  const reDMY = /\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/g;
+  const rePTDate = /\b(\d{1,2})\s+de\s+(jan(?:eiro)?|fev(?:ereiro)?|mar(?:[çc]o)?|abr(?:il)?|mai(?:o)?|jun(?:ho)?|jul(?:ho)?|ago(?:sto)?|set(?:embro)?|out(?:ubro)?|nov(?:embro)?|dez(?:embro)?)\s+de\s+(\d{4})\b/gi;
+
+  const ctxDeadline = /inscri[cç][ãa]o|encerr|prazo|limite|at[eé]\s+o\s+dia|data\s+limite|candidatur/i;
+  const allDates = [];
+
+  let m;
+  const reDMY2 = /\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/g;
+  while ((m = reDMY2.exec(t)) !== null) {
+    const ctx = t.slice(Math.max(0,m.index-80), m.index+30);
+    allDates.push({ iso: toISO(+m[1],+m[2],+m[3]), isDeadline: ctxDeadline.test(ctx), index: m.index });
+  }
+  const rePTDate2 = /\b(\d{1,2})\s+de\s+(jan(?:eiro)?|fev(?:ereiro)?|mar(?:[çc]o)?|abr(?:il)?|mai(?:o)?|jun(?:ho)?|jul(?:ho)?|ago(?:sto)?|set(?:embro)?|out(?:ubro)?|nov(?:embro)?|dez(?:embro)?)\s+de\s+(\d{4})\b/gi;
+  while ((m = rePTDate2.exec(t)) !== null) {
+    const mon = MONTHS[(m[2]||'').toLowerCase().replace('ç','c').replace('ã','a').replace('è','e')];
+    if (mon) {
+      const ctx = t.slice(Math.max(0,m.index-80), m.index+30);
+      allDates.push({ iso: toISO(+m[1],mon,+m[3]), isDeadline: ctxDeadline.test(ctx), index: m.index });
+    }
+  }
+
+  // pega a data de prazo mais próxima do texto de inscrição
+  const dl = allDates.filter(d => d.isDeadline).sort((a,b)=>a.iso.localeCompare(b.iso));
+  result.deadline = dl.length ? dl[0].iso : (allDates.length ? allDates.sort((a,b)=>a.iso.localeCompare(b.iso))[0].iso : null);
+
+  // ── Requisitos especiais (gera checklist) ────────────────────────────────
+  const checks = [
+    { re: /carta\s+de\s+recomenda[cç][aã]o|carta\s+de\s+refer[eê]ncia/i, label: '📩 Solicitar carta de recomendação', days: 10,
+      tip: 'Solicite com pelo menos 10 dias de antecedência!' },
+    { re: /v[ií]deo\s+de\s+apresenta[cç][aã]o|grav(?:e|ar)\s+um?\s+v[ií]deo|v[ií]deo\s+curto|v[ií]deo\s+de\s+at[eé]/i, label: '🎥 Gravar vídeo de apresentação', days: 3,
+      tip: 'Separe um dia para gravar e outro para revisar.' },
+    { re: /curr[ií]culo|curr[ií]culum|cv\b/i, label: '📄 Atualizar e enviar currículo', days: 2, tip: '' },
+    { re: /disserta[cç][aã]o|redação|redacao|essay|carta\s+de\s+motiva[cç][aã]o|texto\s+motivacional|por\s+que\s+voc[eê]/i, label: '✍️ Escrever texto / carta de motivação', days: 3,
+      tip: 'Reserve tempo para escrever e revisar com calma.' },
+    { re: /teste\s+online|teste\s+de\s+racioc[ií]nio|teste\s+l[oó]gico|avalia[cç][aã]o\s+online|etapa\s+de\s+testes?/i, label: '🧠 Fazer teste online', days: 1, tip: '' },
+    { re: /portugu[eê]s|ingl[eê]s|espanhol|profici[eê]ncia|fluente|b2\b|c1\b/i, label: '🌐 Comprovar proficiência em idioma', days: 2, tip: '' },
+    { re: /hist[oó]rico\s+escolar|boletim|transcript/i, label: '🎓 Obter histórico escolar', days: 5,
+      tip: 'Pode demorar alguns dias para ser emitido pela universidade.' },
+    { re: /formul[aá]rio|cadastro\s+no\s+portal|criar\s+conta|registr/i, label: '📝 Preencher formulário / criar conta no portal', days: 1, tip: '' },
+    { re: /portf[oó]lio|projeto\s+pr[aá]tico|desafio\s+t[eé]cnico|case/i, label: '💼 Preparar portfólio ou case prático', days: 5, tip: '' },
+    { re: /din[aâ]mica\s+de\s+grupo|assessment/i, label: '🤝 Preparar-se para dinâmica de grupo', days: 2, tip: '' },
+    { re: /entrevista\s+em\s+ingl[eê]s|interview\s+in\s+english/i, label: '🗣️ Preparar entrevista em inglês', days: 3, tip: '' },
+  ];
+
+  checks.forEach(c => {
+    if (c.re.test(t)) result.items.push({ label: c.label, days: c.days, tip: c.tip, done: false });
+  });
+
+  // ── Requisitos de elegibilidade ──────────────────────────────────────────
+  const eligibility = [];
+  if (/formatura\s+prev[ií]sta|ano\s+de\s+forma[cç][aã]o|conclus[aã]o\s+em\s+2[0-9]{3}/i.test(t)) {
+    const yrM = t.match(/\b(202[5-9]|20[3-9]\d)\b/g);
+    if (yrM) eligibility.push(`📅 Formatura prevista: ${[...new Set(yrM)].join(' ou ')}`);
+  }
+  if (/n[aã]o\s+ter\s+trabalhado|sem\s+experi[eê]ncia\s+formal|primeiro\s+emprego/i.test(t))
+    eligibility.push('⚠️ Exige sem experiência formal anterior');
+  if (/ingl[eê]s\s+avan[cç]ado|ingl[eê]s\s+fluente|english\s+fluent/i.test(t))
+    eligibility.push('🌐 Inglês avançado / fluente obrigatório');
+  if (/dispon[ií]vel\s+para\s+relocar|mudar\s+de\s+cidade|any\s+location/i.test(t))
+    eligibility.push('📦 Disponibilidade para relocação');
+
+  result.eligibility = eligibility;
+
+  // ── Aviso de prazo apertado ──────────────────────────────────────────────
+  if (result.deadline) {
+    const days = Math.round((new Date(result.deadline+'T12:00:00') - new Date()) / 86400000);
+    if (days <= 0) result.warnings.push('⛔ Prazo já encerrado!');
+    else if (days <= 3) result.warnings.push(`🔴 Prazo em apenas ${days} dia(s)!`);
+    else if (days <= 7) result.warnings.push(`🟡 Prazo em ${days} dias — atenção!`);
+    // carta de recomendação com prazo < 10 dias
+    if (result.items.some(i=>i.days >= 10) && days <= 12)
+      result.warnings.push('⚠️ Carta de recomendação: solicite HOJE — prazo apertado!');
+  }
+
+  return result;
+}
+
+function analyzeEdital() {
+  const text = (document.getElementById('app-edital-text') || {}).value || '';
+  const out = document.getElementById('app-edital-result');
+  if (!out) return;
+  const r = _parseEdital(text);
+  if (!text.trim() || (!r.deadline && !r.items.length)) {
+    out.innerHTML = '<div class="text-sm text-muted" style="padding:8px">Nenhuma informação reconhecida. Cole o texto completo da página do processo.</div>';
+    return;
+  }
+  // preenche deadline automaticamente
+  if (r.deadline) {
+    const dl = document.getElementById('app-deadline');
+    if (dl && !dl.value) dl.value = r.deadline;
+  }
+  let html = '';
+  if (r.warnings.length) html += r.warnings.map(w=>`<div style="font-size:.82rem;font-weight:600;color:var(--danger);margin-bottom:4px">${w}</div>`).join('');
+  if (r.deadline) html += `<div class="text-sm" style="margin-bottom:8px">📅 <strong>Prazo de inscrição:</strong> ${formatDate(r.deadline)}</div>`;
+  if (r.eligibility && r.eligibility.length) {
+    html += `<div class="text-xs text-muted" style="margin-bottom:6px"><strong>Elegibilidade:</strong> ${r.eligibility.join(' · ')}</div>`;
+  }
+  if (r.items.length) {
+    html += `<div class="text-sm" style="font-weight:600;margin-bottom:6px">✅ O que você precisa preparar:</div>`;
+    html += r.items.map((it,i)=>`
+      <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:6px;cursor:pointer;font-size:.85rem">
+        <input type="checkbox" data-edital-idx="${i}" style="margin-top:2px;flex-shrink:0" ${it.done?'checked':''} onchange="editalCheckChange(${i},this.checked)">
+        <span><strong>${it.label}</strong>${it.tip ? `<br><span class='text-xs text-muted'>${it.tip}</span>` : ''}</span>
+      </label>`).join('');
+  }
+  if (!r.items.length && !r.deadline) {
+    html += '<div class="text-sm text-muted">Não identifiquei requisitos específicos. Verifique se o texto está completo.</div>';
+  }
+  out.innerHTML = html;
+  // salva no estado temporário para o saveApplication capturar
+  out.dataset.parsed = JSON.stringify(r);
+}
+
+function editalCheckChange(idx, checked) {
+  const out = document.getElementById('app-edital-result');
+  if (!out || !out.dataset.parsed) return;
+  try {
+    const r = JSON.parse(out.dataset.parsed);
+    if (r.items[idx]) r.items[idx].done = checked;
+    out.dataset.parsed = JSON.stringify(r);
+  } catch(e) {}
+}
+
 function openApplicationModal(id, mode) {
   const a = id ? (STATE.applications || []).find(x => x.id === id) : null;
   _ensureModal('modal-application', 'Candidatura', 560);
@@ -8861,6 +9001,26 @@ function openApplicationModal(id, mode) {
     <div><label class="form-label">Link do edital / portal</label><input id="app-link" class="form-input" value="${v('link')}" placeholder="https://..."></div>
     <div><label class="form-label">Meta relacionada</label><select id="app-goal" class="form-select">${_appGoalOptions(a ? a.goalId : (profGoal ? profGoal.id : ''))}</select></div>
     <div><label class="form-label">Notas <span class="text-xs text-muted">(login do portal NÃO — só o que ajuda a se preparar)</span></label><textarea id="app-notes" rows="3" class="form-input" style="resize:vertical">${a ? _esc(a.notes || '') : ''}</textarea></div>
+    <div style="border-top:1px solid var(--border);padding-top:12px">
+      <label class="form-label">📋 Analisar edital <span class="text-xs text-muted">— cole o texto da página do processo aqui</span></label>
+      <textarea id="app-edital-text" rows="4" class="form-input" style="resize:vertical;font-size:.82rem" placeholder="Copie e cole o texto da página do processo seletivo (Ctrl+A, Ctrl+C na página, depois cole aqui)…">${a && a.editalText ? _esc(a.editalText) : ''}</textarea>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px;border:1px solid var(--accent);color:var(--accent)" onclick="analyzeEdital()">🔍 Analisar edital</button>
+      <div id="app-edital-result" style="margin-top:10px;background:var(--surface2);border-radius:8px;padding:${a && a.briefing ? '10px 12px' : '0'};min-height:0">
+        ${a && a.briefing ? (() => {
+          const r = a.briefing;
+          let html = '';
+          if (r.warnings && r.warnings.length) html += r.warnings.map(w=>`<div style="font-size:.82rem;font-weight:600;color:var(--danger);margin-bottom:4px">${w}</div>`).join('');
+          if (r.deadline) html += `<div class="text-sm" style="margin-bottom:8px">📅 <strong>Prazo de inscrição:</strong> ${formatDate(r.deadline)}</div>`;
+          if (r.eligibility && r.eligibility.length) html += `<div class="text-xs text-muted" style="margin-bottom:6px"><strong>Elegibilidade:</strong> ${r.eligibility.join(' · ')}</div>`;
+          if (r.items && r.items.length) {
+            html += `<div class="text-sm" style="font-weight:600;margin-bottom:6px">✅ O que você precisa preparar:</div>`;
+            html += r.items.map((it,i)=>`<label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:6px;cursor:pointer;font-size:.85rem"><input type="checkbox" data-edital-idx="${i}" style="margin-top:2px;flex-shrink:0" ${it.done?'checked':''} onchange="editalCheckChange(${i},this.checked)"><span><strong>${it.label}</strong>${it.tip?`<br><span class='text-xs text-muted'>${it.tip}</span>`:''}</span></label>`).join('');
+          }
+          return html || '';
+        })() : ''}
+      </div>
+      ${a && a.briefing && a.briefing.parsed ? `<script>document.getElementById('app-edital-result').dataset.parsed=${JSON.stringify(JSON.stringify(a.briefing))};<\/script>` : ''}
+    </div>
     ${a && (a.history || []).length ? `<div class="text-xs text-muted"><strong>Histórico:</strong> ${(a.history || []).map(h => `${(APP_STAGES.find(s => s.id === h.stage) || {}).label || h.stage} (${formatDate(h.date)})`).join(' → ')}</div>` : ''}
     ${a ? `<div style="border-top:1px solid var(--border);padding-top:12px">
       <label class="form-label">Encerrar candidatura</label>
@@ -8885,6 +9045,24 @@ function saveApplication() {
   const existing = id ? STATE.applications.find(x => x.id === id) : null;
   const a = existing || { id: uid(), created: Date.now(), history: [] };
   if (!existing || existing.stage !== stage) a.history = [...(a.history || []), { stage, date: todayStr() }];
+  const editalText = (document.getElementById('app-edital-text') || {}).value || '';
+  const editalOut = document.getElementById('app-edital-result');
+  let briefing = a.briefing || null;
+  if (editalOut && editalOut.dataset.parsed) {
+    try { briefing = JSON.parse(editalOut.dataset.parsed); } catch(e) {}
+  } else if (editalText && !briefing) {
+    briefing = _parseEdital(editalText);
+  }
+  // recalcula avisos com data atual
+  if (briefing && briefing.deadline) {
+    const days = Math.round((new Date(briefing.deadline+'T12:00:00') - new Date()) / 86400000);
+    briefing.warnings = [];
+    if (days <= 0) briefing.warnings.push('⛔ Prazo já encerrado!');
+    else if (days <= 3) briefing.warnings.push(`🔴 Prazo em apenas ${days} dia(s)!`);
+    else if (days <= 7) briefing.warnings.push(`🟡 Prazo em ${days} dias — atenção!`);
+    if (briefing.items && briefing.items.some(i=>i.days >= 10) && days <= 12)
+      briefing.warnings.push('⚠️ Carta de recomendação: solicite HOJE — prazo apertado!');
+  }
   Object.assign(a, {
     company, stage,
     program: document.getElementById('app-program').value.trim(),
@@ -8893,7 +9071,9 @@ function saveApplication() {
     nextDate: document.getElementById('app-nextdate').value,
     link: document.getElementById('app-link').value.trim(),
     goalId: document.getElementById('app-goal').value,
-    notes: document.getElementById('app-notes').value
+    notes: document.getElementById('app-notes').value,
+    editalText: editalText || (a.editalText || ''),
+    briefing: briefing
   });
   if (!existing) STATE.applications.push(a);
   save();
