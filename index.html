@@ -8550,7 +8550,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.60.0';
+const APP_VERSION = '3.61.0';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
@@ -8621,6 +8621,62 @@ function _initApp() {
   driveUpdateChip();
   setInterval(driveUpdateChip, 60000);
   try { localStorage.removeItem('personalOS_gmailEnabled'); } catch(e) {}
+
+  // Extensão Chrome "Personal OS — Analisar Edital":
+  // verifica se há texto de edital pendente na inbox e abre o Pipeline
+  _checkEditalInbox();
+  window.addEventListener('personalOS:editalInbox', _checkEditalInbox);
+  // Também checa quando voltar de outra aba (a extensão pode ter injetado)
+  window.addEventListener('focus', _checkEditalInbox);
+}
+
+function _checkEditalInbox() {
+  try {
+    // Quando aberto via hash pela extensão (nova aba), limpa o hash
+    if (location.hash === '#edital-inbox') history.replaceState(null, '', location.pathname);
+    const raw = localStorage.getItem('personalOS_editalInbox');
+    if (!raw) return;
+    localStorage.removeItem('personalOS_editalInbox');
+    const inbox = JSON.parse(raw);
+    if (!inbox || !inbox.text) return;
+    // Navega para o Pipeline e abre modal de nova candidatura com o texto preenchido
+    navigate('pipeline');
+    // Pequeno delay para o Pipeline renderizar
+    setTimeout(() => {
+      openApplicationModal(); // abre modal de nova candidatura
+      setTimeout(() => {
+        const ta = document.getElementById('app-edital-text');
+        if (ta) {
+          ta.value = inbox.text;
+          ta.focus();
+          // Preenche a origem se tiver URL
+          const urlField = document.getElementById('app-url');
+          if (urlField && inbox.sourceUrl) urlField.value = inbox.sourceUrl;
+          const compField = document.getElementById('app-company');
+          if (compField && !compField.value && inbox.sourceTitle) {
+            // Tenta extrair nome da empresa do título da página
+            compField.value = inbox.sourceTitle.split(/[-–|]/)[0].trim().slice(0, 60);
+          }
+          // Avisa o usuário
+          _toast('📋 Edital carregado! Clique em "Analisar edital" para extrair os requisitos.', 5000);
+        }
+      }, 300);
+    }, 400);
+  } catch(e) { console.warn('[editalInbox]', e); }
+}
+
+function _toast(msg, duration = 3000) {
+  let t = document.getElementById('_globalToast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = '_globalToast';
+    t.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1A1710;color:#F0ECE5;padding:10px 20px;border-radius:10px;font-size:.88rem;font-weight:600;z-index:99999;pointer-events:none;transition:opacity .3s;white-space:nowrap;max-width:90vw;text-align:center';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.opacity = '1';
+  clearTimeout(t._tid);
+  t._tid = setTimeout(() => { t.style.opacity = '0'; }, duration);
 }
 
 function showVersionUpdateWarning(oldVer, newVer) {
