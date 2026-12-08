@@ -3134,13 +3134,29 @@ function notifSend(title, body, tag, data) {
 // Fases: menstrual(1-5), folicular(6-13), ovulatória(14-16), lútea(17-28)
 const CYCLE_PHASES = [
   { id:'menstrual',   label:'Menstrual',   emoji:'🔴', days:[1,5],  energy:'baixa',
-    tip:'Priorize revisões e planejamento. Evite decisões de alto impacto.', color:'#C06060' },
+    tip:'Priorize revisões e planejamento. Evite decisões de alto impacto.', color:'#C06060',
+    ccMsg: 'Você está menstruada. Energia mais baixa é esperada — tudo bem ir devagar.',
+    ccSub: 'Foque no mínimo essencial. Hidrate-se, descanse quando puder.',
+    ccDo: 'Revisar pendências leves, planejamento, leitura',
+    ccAvoid: 'Decisões grandes, compromissos novos, cobranças excessivas' },
   { id:'folicular',   label:'Folicular',   emoji:'🌱', days:[6,13], energy:'crescente',
-    tip:'Ótimo para aprender, criar e iniciar projetos novos.', color:'#5C8C5C' },
+    tip:'Ótimo para aprender, criar e iniciar projetos novos.', color:'#5C8C5C',
+    ccMsg: 'Fase de energia crescente — ótimo momento para começar coisas.',
+    ccSub: 'Sua disposição está voltando. Aproveite para atacar projetos novos.',
+    ccDo: 'Iniciar projetos, aprender algo novo, processos seletivos',
+    ccAvoid: 'Procrastinar — você tem energia, use!' },
   { id:'ovulatoria',  label:'Ovulatória',  emoji:'⚡', days:[14,16], energy:'alta',
-    tip:'Pico de comunicação e energia — ideal para apresentações e negociações.', color:'#B08A30' },
+    tip:'Pico de comunicação e energia — ideal para apresentações e negociações.', color:'#C09020',
+    ccMsg: 'Pico de energia! Aproveite — este é o seu melhor momento do mês.',
+    ccSub: 'Comunicação, foco e disposição estão no máximo agora.',
+    ccDo: 'Apresentações, negociações, processos seletivos, limpeza da casa',
+    ccAvoid: 'Desperdiçar o dia com coisas triviais' },
   { id:'lutea',       label:'Lútea',       emoji:'🌙', days:[17,28], energy:'variável',
-    tip:'Foco e execução no início. Desacelere nos últimos dias.', color:'#7060A0' }
+    tip:'Foco e execução no início. Desacelere nos últimos dias.', color:'#7060A0',
+    ccMsg: 'Fase lútea — energia boa no início, TPM pode aparecer nos últimos dias.',
+    ccSub: 'Foque em execução agora. Nos últimos 7 dias antes da menstruação, seja gentil consigo.',
+    ccDo: 'Tarefas de execução, organização, rotina',
+    ccAvoid: 'Ignorar os sinais do corpo quando a TPM chegar' }
 ];
 function cycleGetPhase(dayOfCycle) {
   for (const p of CYCLE_PHASES) {
@@ -3156,9 +3172,69 @@ function cycleGetCurrent() {
   const today = new Date(); today.setHours(12,0,0,0);
   const dayOfCycle = Math.round((today - lastDate) / 86400000) + 1;
   const cycleLen = last.cycleLen || 28;
+  const bleedLen = last.duration || 3;
   // Calcula fase
   const d = dayOfCycle > cycleLen ? ((dayOfCycle - 1) % cycleLen) + 1 : dayOfCycle;
-  return { dayOfCycle: d, cycleLen, phase: cycleGetPhase(d), lastStart: last.date, logs };
+  const phase = cycleGetPhase(d);
+  // Dias restantes na fase atual
+  const daysLeftInPhase = phase.days[1] - d;
+  // Próxima menstruação
+  const nextPeriodDay = cycleLen - d + 1; // dias até o próximo dia 1
+  const nextPeriodDate = new Date(today); nextPeriodDate.setDate(nextPeriodDate.getDate() + nextPeriodDay);
+  const nextPeriodStr = nextPeriodDate.toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' });
+  // Fase pré-menstrual: últimos 7 dias antes da menstruação
+  const isPMS = d >= (cycleLen - 6);
+  const daysUntilPeriod = cycleLen - d;
+  return { dayOfCycle: d, cycleLen, bleedLen, phase, lastStart: last.date, logs,
+    daysLeftInPhase, nextPeriodStr, isPMS, daysUntilPeriod };
+}
+
+function cycleCCCardHTML() {
+  const ci = cycleGetCurrent();
+  if (!ci) return '';
+  const p = ci.phase;
+  // Ajusta mensagem se for pré-menstrual dentro da fase lútea
+  let msg = p.ccMsg;
+  let sub = p.ccSub;
+  let emoji = p.emoji;
+  let color = p.color;
+  if (ci.isPMS && p.id === 'lutea') {
+    msg = `🌙 Pré-menstrual · Menstruação prevista em ${ci.daysUntilPeriod} dia${ci.daysUntilPeriod === 1 ? '' : 's'} (${ci.nextPeriodStr})`;
+    sub = 'Energia mais baixa é esperada. Seja gentil consigo — foco no mínimo essencial.';
+    emoji = '🌙';
+    color = '#7060A0';
+  } else if (p.id === 'menstrual') {
+    msg = `🔴 Você está menstruada · dia ${ci.dayOfCycle} do ciclo`;
+    sub = p.ccSub;
+  }
+  // Barra de progresso no ciclo
+  const pct = Math.round(ci.dayOfCycle / ci.cycleLen * 100);
+  // Marcadores das fases na barra
+  const markers = CYCLE_PHASES.map(ph => ({
+    pos: Math.round(ph.days[0] / ci.cycleLen * 100),
+    color: ph.color, label: ph.emoji
+  }));
+
+  return `<div class="card cc-card" id="cc-cycle-card" style="border-left:3px solid ${color};cursor:pointer" onclick="navigate('health')">
+    <div class="cc-card-head">
+      <span style="color:${color}">${emoji} Ciclo · dia ${ci.dayOfCycle}/${ci.cycleLen}</span>
+      <button class="btn btn-ghost btn-sm cc-link" onclick="event.stopPropagation();navigate('health')">Ver ciclo →</button>
+    </div>
+    <div style="font-size:.88rem;font-weight:600;color:${color};margin-bottom:4px">${msg}</div>
+    <div style="font-size:.8rem;color:var(--text3);margin-bottom:10px;line-height:1.5">${sub}</div>
+    <div style="position:relative;height:6px;background:var(--border);border-radius:3px;margin-bottom:6px">
+      <div style="position:absolute;left:0;top:0;height:100%;width:${pct}%;background:${color};border-radius:3px;transition:width .4s"></div>
+      ${markers.map(m => `<div style="position:absolute;top:-4px;left:${m.pos}%;width:2px;height:14px;background:var(--surface);border-radius:1px" title="${m.label}"></div>`).join('')}
+    </div>
+    <div style="display:flex;gap:12px;font-size:.75rem;color:var(--text3)">
+      <span>⚡ Energia: <strong style="color:${color}">${p.energy}</strong></span>
+      ${ci.isPMS || p.id === 'menstrual' ? '' : `<span>🩸 Próxima menstruação: <strong>${ci.nextPeriodStr}</strong> (${ci.daysUntilPeriod}d)</span>`}
+    </div>
+    ${p.id !== 'ovulatoria' && !ci.isPMS && p.id !== 'menstrual' ? `` : `
+    <div style="margin-top:8px;padding:6px 10px;background:${color}12;border-radius:6px;font-size:.78rem;color:var(--text2)">
+      <span style="font-weight:600">Hoje: foque em</span> ${ci.isPMS && p.id==='lutea' ? 'mínimo essencial, autocuidado' : p.ccDo}
+    </div>`}
+  </div>`;
 }
 function cycleCardHTML() {
   const info = cycleGetCurrent();
@@ -8550,7 +8626,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.61.0';
+const APP_VERSION = '3.62.0';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
@@ -12311,6 +12387,7 @@ function renderCommandCenter() {
           <div class="cc-list" id="cc-agenda-list">${agendaRows.join('') || '<div class="text-sm text-muted">Nada marcado nos próximos 7 dias.</div>'}</div>
           <a class="cc-more" data-label="compromissos" style="display:none" onclick="navigate('agenda')"></a>
         </div>
+        ${cycleCCCardHTML()}
       </div>
     </div>`;
   requestAnimationFrame(() => requestAnimationFrame(_ccFitAll));
@@ -13908,18 +13985,7 @@ whatNowHTML = function () {
   }
   return prefix + html;
 };
-// Adicionar indicador de ciclo no Command Center
-const _origRenderCCV340 = renderCommandCenter;
-renderCommandCenter = function () {
-  _origRenderCCV340.apply(this, arguments);
-  const ci = cycleGetCurrent();
-  if (!ci) return;
-  const p = ci.phase;
-  const bar = document.querySelector('#page-command .section-header');
-  if (bar && !document.getElementById('cycle-cc-badge')) {
-    bar.insertAdjacentHTML('afterend', `<div id="cycle-cc-badge" class="text-xs" style="color:${p.color};margin-bottom:8px;padding:4px 10px;background:${p.color}18;border-radius:6px;display:inline-block">${p.emoji} ${p.label} · dia ${ci.dayOfCycle}/${ci.cycleLen} &nbsp;·&nbsp; ${p.tip}</div>`);
-  }
-};
+// Badge de ciclo removido na v3.62.0 — substituído pelo card rico no Command Center
 
 // ── Agenda: o bloco vira faixa de fundo; reuniões por cima ──
 function gcWorkBand(d) {
