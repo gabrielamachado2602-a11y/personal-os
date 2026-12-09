@@ -8631,7 +8631,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.62.1';
+const APP_VERSION = '3.63.0';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
@@ -8731,7 +8731,7 @@ function _checkEditalInbox() {
           ta.value = inbox.text;
           ta.focus();
           // Preenche a origem se tiver URL
-          const urlField = document.getElementById('app-url');
+          const urlField = document.getElementById('app-link');
           if (urlField && inbox.sourceUrl) urlField.value = inbox.sourceUrl;
           const compField = document.getElementById('app-company');
           if (compField && !compField.value && inbox.sourceTitle) {
@@ -8739,7 +8739,7 @@ function _checkEditalInbox() {
             compField.value = inbox.sourceTitle.split(/[-–|]/)[0].trim().slice(0, 60);
           }
           // Avisa o usuário
-          _toast('📋 Edital carregado! Clique em "Analisar edital" para extrair os requisitos.', 5000);
+          _toast('📋 Edital carregado! Clique em "Gerar tarefas" para criar os passos.', 5000);
         }
       }, 300);
     }, 400);
@@ -9037,7 +9037,7 @@ function _parseEdital(text) {
   ];
 
   checks.forEach(c => {
-    if (c.re.test(t)) result.items.push({ label: c.label, days: c.days, tip: c.tip, done: false });
+    if (c.re.test(t)) result.items.push({ label: c.label, days: c.days, tip: c.tip, done: false, key: _editalKeyFromLabel(c.label) });
   });
 
   // ── Requisitos de elegibilidade ──────────────────────────────────────────
@@ -9115,6 +9115,204 @@ function editalCheckChange(idx, checked) {
   } catch(e) {}
 }
 
+// ── Edital → tarefas (v3.63.0) ───────────────────────────────────────────────
+// Dois caminhos: (1) "Gerar tarefas" lê o edital aqui no app (regras locais);
+// (2) "Importar do chat" aceita o bloco JSON "edital-v1" gerado no chat do projeto.
+// Em ambos: tarefas pequenas, com prazo calculado de trás para frente a partir da inscrição,
+// ligadas à candidatura (task.appId / task.editalKey) e sem duplicar se rodar de novo.
+const EDITAL_STEPS = {
+  carta: [['Escolher quem vai escrever a carta e anotar o e-mail da pessoa', 10], ['Enviar o pedido da carta (mensagem curta, 3 linhas)', 15]],
+  video: [['Escrever o roteiro do vídeo em 5 tópicos', 25], ['Gravar uma tomada de 5 min, sem editar', 30], ['Rever e enviar o vídeo', 20]],
+  curriculo: [['Atualizar o currículo com a experiência mais recente', 30], ['Exportar em PDF e salvar com o nome da vaga', 10]],
+  texto: [['Anotar em tópicos o que responder, sem escrever frases', 20], ['Escrever o primeiro rascunho (pode ficar ruim)', 45], ['Revisar e finalizar o texto', 30]],
+  teste: [['Ler as instruções e conferir internet e computador', 10], ['Fazer o teste online sem interrupções', 60]],
+  idioma: [['Separar o comprovante de idioma (certificado ou nota)', 15]],
+  historico: [['Pedir o histórico escolar no portal da universidade', 15]],
+  formulario: [['Criar a conta no portal (não guardar a senha no app)', 15], ['Preencher o formulário de inscrição', 30]],
+  portfolio: [['Escolher 2 projetos ou cases para mostrar', 30], ['Montar o portfólio ou case', 90]],
+  dinamica: [['Ler sobre dinâmica de grupo e anotar 3 dicas', 25]],
+  entrevista_en: [['Preparar 3 respostas em inglês (formato STAR) e ensaiar em voz alta', 45]]
+};
+
+function _editalKeyFromLabel(label) {
+  const l = String(label || '').toLowerCase();
+  if (/entrevista/.test(l)) return 'entrevista_en';
+  if (/recomenda/.test(l)) return 'carta';
+  if (/v[ií]deo/.test(l)) return 'video';
+  if (/curr[ií]culo/.test(l)) return 'curriculo';
+  if (/texto|motiva/.test(l)) return 'texto';
+  if (/teste/.test(l)) return 'teste';
+  if (/idioma|profici/.test(l)) return 'idioma';
+  if (/hist[oó]rico/.test(l)) return 'historico';
+  if (/formul[aá]rio|portal/.test(l)) return 'formulario';
+  if (/portf[oó]lio|case/.test(l)) return 'portfolio';
+  if (/din[aâ]mica/.test(l)) return 'dinamica';
+  return '';
+}
+
+function _editalValidISO(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+  const d = new Date(s + 'T12:00:00');
+  return !isNaN(d) && _localDateStr(d) === s;
+}
+
+function _editalDaysBetween(a, b) {
+  return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+}
+
+function _editalPrio(due, deadline) {
+  const today = todayStr();
+  const toDl = _editalDaysBetween(today, deadline);
+  const toDue = _editalDaysBetween(today, due);
+  if (toDl <= 3 && toDue <= 1) return 'urgent';
+  if (toDue <= 2) return 'high';
+  return 'medium';
+}
+
+function _editalSubId() {
+  const d = (STATE.dimensions || []).find(x => x.id === 'profissional');
+  if (!d) return '';
+  const subs = d.subs || [];
+  const s = subs.find(x => /seletiv/i.test(x.name || '')) || subs.find(x => x.id === 'prof-prof') || subs.find(x => /profission/i.test(x.name || ''));
+  return s ? s.id : '';
+}
+
+// Plano local: 1º passo hoje + passos de cada requisito (prazo = inscrição − antecedência − 1 dia de folga) + conferir e enviar.
+function _editalPlanTasks(br, deadline, company) {
+  const today = todayStr();
+  const tag = company ? company + ': ' : '';
+  const clampDue = (d) => { if (d < today) d = today; if (d > deadline) d = deadline; return d; };
+  const mk = (key, title, minutes, due, notes) => ({ key, title: tag + title, minutes, due, priority: _editalPrio(due, deadline), notes: notes || '' });
+  const out = [];
+  out.push(mk('first', 'abrir o edital, salvar o link e anotar o prazo', 10, today, 'Primeiro passo de 10 min. Só isso já conta.'));
+  const items = ((br && br.items) || []).slice().sort((a, b) => (b.days || 0) - (a.days || 0));
+  if (!items.length) {
+    out.push(mk('read', 'ler o edital e listar o que pedem (documentos, textos, vídeo)', 25, clampDue(_dateAdd(today, 1)), 'O leitor automático não reconheceu requisitos. Se quiser, peça no chat para quebrar o edital em tarefas.'));
+  }
+  items.forEach(it => {
+    const key = it.key || _editalKeyFromLabel(it.label);
+    const clean = String(it.label || 'Requisito do edital').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    const steps = EDITAL_STEPS[key] || [[clean, 30]];
+    const itemDue = clampDue(_dateAdd(deadline, -((it.days || 1) + 1)));
+    steps.forEach((s, k) => {
+      const due = clampDue(_dateAdd(itemDue, -(steps.length - 1 - k)));
+      out.push(mk((key || clean.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30)) + '|' + k, s[0], s[1], due, k === 0 ? (it.tip || '') : ''));
+    });
+  });
+  out.push(mk('final', 'conferir tudo e enviar a inscrição', 20, clampDue(_dateAdd(deadline, -1)), 'Prazo da inscrição: ' + formatDate(deadline) + '.'));
+  return out;
+}
+
+function _editalCreateTasks(app, plan, origin) {
+  if (!STATE.tasks) STATE.tasks = [];
+  const sub = _editalSubId();
+  const created = [];
+  let skipped = 0;
+  plan.forEach(p => {
+    const ek = app.id + '|' + p.key;
+    if (STATE.tasks.some(t => t.editalKey === ek)) { skipped++; return; }
+    const desc = [origin + ' · candidatura ' + (app.company || ''), p.notes].filter(Boolean).join('\n');
+    const t = {
+      id: uid(), title: p.title, desc, due: p.due, priority: p.priority || 'medium',
+      status: 'not_started', dim: 'profissional', sub, goalId: app.goalId || '',
+      estimatedCost: 0, effort: Math.round(p.minutes / 60 * 100) / 100, work: false,
+      created: Date.now(), updatedAt: Date.now(), editalKey: ek, appId: app.id
+    };
+    STATE.tasks.push(t);
+    created.push(t);
+  });
+  return { created, skipped };
+}
+
+function _editalRunPlan(plan, origin) {
+  const app = saveApplication({ keepOpen: true });
+  if (!app) return;
+  const idEl = document.getElementById('app-id');
+  if (idEl) idEl.value = app.id;
+  const r = _editalCreateTasks(app, plan, origin);
+  app.genAt = Date.now();
+  save();
+  // o planejador automático reserva os horários (decisão da usuária, 09/12/2026)
+  setTimeout(() => {
+    try { if (typeof autoReserve === 'function') autoReserve(true); } catch (e) {}
+    try { if (typeof refreshCurrentView === 'function') refreshCurrentView(); } catch (e) {}
+  }, 400);
+  const host = document.getElementById('app-gen-result');
+  if (host) {
+    const rows = r.created.slice().sort((a, b) => (a.due || '').localeCompare(b.due || '')).map(t =>
+      `<div style="display:flex;gap:8px;font-size:.82rem;margin-bottom:4px"><span style="min-width:52px;color:var(--text-muted)">${_esc(formatDate(t.due))}</span><span style="flex:1">${_esc(t.title)}</span><span style="color:var(--text-muted)">${_esc(_fmtDur(Math.round((t.effort || 0) * 60)))}</span></div>`).join('');
+    host.innerHTML = `<div style="margin-top:10px;background:var(--surface2);border-radius:8px;padding:10px 12px">
+      <div class="text-sm" style="font-weight:600;margin-bottom:6px">✅ ${r.created.length} tarefa(s) criada(s)${r.skipped ? ` · ${r.skipped} já existia(m)` : ''}</div>
+      ${rows || '<div class="text-xs text-muted">Nada novo: todas as tarefas desta candidatura já existem.</div>'}
+      <div class="text-xs text-muted" style="margin-top:8px">O planejador automático vai reservar horários para elas. Veja e ajuste em <a href="#" onclick="closeModal('modal-application');navigate('planner');return false">Meu dia</a>.</div>
+    </div>`;
+  }
+  toast(r.created.length ? `✅ ${r.created.length} tarefa(s) criada(s) a partir do edital` : 'Essas tarefas já existiam');
+}
+
+function generateEditalTasks() {
+  const company = ((document.getElementById('app-company') || {}).value || '').trim();
+  if (!company) { toast('Informe a empresa antes de gerar as tarefas.', true); return; }
+  const text = (document.getElementById('app-edital-text') || {}).value || '';
+  const out = document.getElementById('app-edital-result');
+  let br = null;
+  if (text.trim().length >= 20) br = _parseEdital(text);
+  else if (out && out.dataset.parsed) { try { br = JSON.parse(out.dataset.parsed); } catch (e) {} }
+  const dlEl = document.getElementById('app-deadline');
+  let deadline = (dlEl && dlEl.value) || (br && br.deadline) || '';
+  if (!_editalValidISO(deadline)) { toast('Preencha "Inscrição até". Não achei o prazo no edital.', true); if (dlEl) dlEl.focus(); return; }
+  if (deadline < todayStr()) { toast('O prazo da inscrição já passou.', true); return; }
+  if (dlEl && !dlEl.value) dlEl.value = deadline;
+  if (br && text.trim().length >= 20) analyzeEdital();
+  const plan = _editalPlanTasks(br, deadline, company);
+  _editalRunPlan(plan, 'Gerada do edital');
+}
+
+// Bloco do chat. Formato (JSON, uma única linha ou formatado):
+// {"personalOS":"edital-v1","company":"...","program":"...","deadline":"AAAA-MM-DD","link":"https://...",
+//  "eligibility":["..."],"tasks":[{"title":"...","minutes":20,"due":"AAAA-MM-DD","priority":"medium","notes":"..."}]}
+function importEditalPackage() {
+  const ta = document.getElementById('app-chat-pack');
+  const raw = ta ? ta.value : '';
+  let pack = null;
+  try { const s = raw.indexOf('{'), e = raw.lastIndexOf('}'); pack = JSON.parse(raw.slice(s, e + 1)); }
+  catch (err) { toast('Não consegui ler o bloco. Cole o bloco inteiro que o chat gerou.', true); return; }
+  if (!pack || pack.personalOS !== 'edital-v1' || !Array.isArray(pack.tasks) || !pack.tasks.length) {
+    toast('Bloco inválido. Peça ao chat para gerar de novo no formato do Personal OS.', true); return;
+  }
+  const setIfEmpty = (id, val) => { const el = document.getElementById(id); if (el && !el.value && val) el.value = String(val).slice(0, 200); };
+  setIfEmpty('app-company', pack.company);
+  setIfEmpty('app-program', pack.program);
+  if (typeof pack.link === 'string' && /^https?:\/\//i.test(pack.link)) setIfEmpty('app-link', pack.link);
+  const dlEl = document.getElementById('app-deadline');
+  if (dlEl && !dlEl.value && _editalValidISO(pack.deadline)) dlEl.value = pack.deadline;
+  const deadline = (dlEl && dlEl.value) || '';
+  const company = ((document.getElementById('app-company') || {}).value || '').trim();
+  if (!company) { toast('Informe a empresa (o bloco não trouxe).', true); return; }
+  if (!_editalValidISO(deadline)) { toast('Preencha "Inscrição até" (o bloco não trouxe o prazo).', true); return; }
+  if (deadline < todayStr()) { toast('O prazo da inscrição já passou.', true); return; }
+  const today = todayStr();
+  const prios = ['urgent', 'high', 'medium', 'low'];
+  const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 60);
+  const plan = [];
+  pack.tasks.slice(0, 30).forEach((x, i) => {
+    const title = String((x && x.title) || '').trim().slice(0, 160);
+    if (title.length < 3) return;
+    let minutes = parseInt(x.minutes, 10); if (!(minutes >= 5)) minutes = 30; minutes = Math.min(minutes, 480);
+    let due = _editalValidISO(x.due) ? x.due : _dateAdd(today, Math.min(i, Math.max(0, _editalDaysBetween(today, deadline) - 1)));
+    if (due < today) due = today; if (due > deadline) due = deadline;
+    const priority = prios.includes(x.priority) ? x.priority : _editalPrio(due, deadline);
+    plan.push({ key: 'chat|' + norm(title), title, minutes, due, priority, notes: String(x.notes || '').slice(0, 300) });
+  });
+  if (!plan.length) { toast('O bloco não tinha tarefas válidas.', true); return; }
+  // elegibilidade do bloco vira briefing se a candidatura ainda não tem análise
+  const out = document.getElementById('app-edital-result');
+  if (out && !out.dataset.parsed && Array.isArray(pack.eligibility)) {
+    out.dataset.parsed = JSON.stringify({ deadline, items: [], warnings: [], eligibility: pack.eligibility.map(s => String(s).slice(0, 160)).slice(0, 8), fromChat: true });
+  }
+  _editalRunPlan(plan, 'Importada do chat');
+}
+
 function openApplicationModal(id, mode) {
   const a = id ? (STATE.applications || []).find(x => x.id === id) : null;
   _ensureModal('modal-application', 'Candidatura', 560);
@@ -9142,6 +9340,7 @@ function openApplicationModal(id, mode) {
       <label class="form-label">📋 Analisar edital <span class="text-xs text-muted">— cole o texto da página do processo aqui</span></label>
       <textarea id="app-edital-text" rows="4" class="form-input" style="resize:vertical;font-size:.82rem" placeholder="Copie e cole o texto da página do processo seletivo (Ctrl+A, Ctrl+C na página, depois cole aqui)…">${a && a.editalText ? _esc(a.editalText) : ''}</textarea>
       <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px;border:1px solid var(--accent);color:var(--accent)" onclick="analyzeEdital()">🔍 Analisar edital</button>
+      <button type="button" class="btn btn-primary btn-sm" style="margin-top:6px" onclick="generateEditalTasks()">✅ Gerar tarefas</button>
       <div id="app-edital-result" style="margin-top:10px;background:var(--surface2);border-radius:8px;padding:${a && a.briefing ? '10px 12px' : '0'};min-height:0">
         ${a && a.briefing ? (() => {
           const r = a.briefing;
@@ -9156,6 +9355,13 @@ function openApplicationModal(id, mode) {
           return html || '';
         })() : ''}
       </div>
+      <div id="app-gen-result"></div>
+      <details style="margin-top:10px">
+        <summary class="text-xs text-muted" style="cursor:pointer">📥 Importar tarefas geradas no chat (leitura completa do edital)</summary>
+        <div class="text-xs text-muted" style="margin:6px 0">No chat do projeto, cole o edital e peça: "quebre em tarefas para o Personal OS". Cole aqui o bloco que ele devolver.</div>
+        <textarea id="app-chat-pack" rows="3" class="form-input" style="resize:vertical;font-size:.78rem" placeholder='{"personalOS":"edital-v1", ...}'></textarea>
+        <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px;border:1px solid var(--accent);color:var(--accent)" onclick="importEditalPackage()">Importar tarefas</button>
+      </details>
       ${a && a.briefing && a.briefing.parsed ? `<script>document.getElementById('app-edital-result').dataset.parsed=${JSON.stringify(JSON.stringify(a.briefing))};<\/script>` : ''}
     </div>
     ${a && (a.history || []).length ? `<div class="text-xs text-muted"><strong>Histórico:</strong> ${(a.history || []).map(h => `${(APP_STAGES.find(s => s.id === h.stage) || {}).label || h.stage} (${formatDate(h.date)})`).join(' → ')}</div>` : ''}
@@ -9173,9 +9379,9 @@ function openApplicationModal(id, mode) {
   if (mode === 'close') setTimeout(() => { const el = document.querySelector('#modal-application-body [onclick*="closeApplication"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 50);
 }
 
-function saveApplication() {
+function saveApplication(opts) {
   const company = document.getElementById('app-company').value.trim();
-  if (!company) { toast('Informe a empresa.', true); return; }
+  if (!company) { toast('Informe a empresa.', true); return null; }
   if (!STATE.applications) STATE.applications = [];
   const id = document.getElementById('app-id').value;
   const stage = document.getElementById('app-stage').value;
@@ -9214,9 +9420,11 @@ function saveApplication() {
   });
   if (!existing) STATE.applications.push(a);
   save();
+  if (opts && opts.keepOpen) { renderPipeline(); return a; }
   closeModal('modal-application');
   renderPipeline();
   toast(existing ? 'Candidatura atualizada' : '🎯 Candidatura adicionada');
+  return a;
 }
 
 function moveApplication(id, dir) {
