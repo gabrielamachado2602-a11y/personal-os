@@ -8631,7 +8631,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.63.0';
+const APP_VERSION = '3.64.0';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
@@ -17276,6 +17276,252 @@ async function checkForUpdate() {
   } catch (e) { toast('Não consegui verificar agora (sem internet?)', true); }
   finally { if (btn) { btn.disabled = false; btn.textContent = 'Procurar atualização'; } }
 }
+
+// ── v3.64.0 — Compras em Habitação: cobertura, avisos e importação do chat ───
+// Dados do usuário ficam só no STATE (listas com id, que sincronizam pelo Drive). Nada pessoal no código.
+// STATE.compraItens: { id, nome, grupo: 'mensal'|'reposicao'|'estoque', loja, cat, durDias, qtdPadrao, preco, estoque: 'tem'|'acabou', ativo }
+// STATE.compraNotas: { id, data: 'AAAA-MM-DD', loja, total?, itens: [{ itemId, qtd, preco, desc }] }
+const CMP_MARGEM = 2;   // dias de folga entre "faça o mercado até" e o dia em que o primeiro item acaba
+const CMP_HORIZ = 12;   // entram na lista os itens que acabam até N dias depois do dia sugerido
+const CMP_GRUPOS = { mensal: 'Todo mês', reposicao: 'Reposição', estoque: 'Por estoque' };
+const CMP_CATS = { alimento: 'Alimentos', limpeza: 'Limpeza', higiene: 'Higiene', outros: 'Outros' };
+
+function _cmpSub() { const f = _findSubByName(/^\s*habita/i); return f ? f.sub.id : 'bem-hab'; }
+function cmpItens() { if (!Array.isArray(STATE.compraItens)) STATE.compraItens = []; return STATE.compraItens; }
+function cmpNotas() { if (!Array.isArray(STATE.compraNotas)) STATE.compraNotas = []; return STATE.compraNotas; }
+function _cmpAviso() { const s = STATE.settings || {}; const v = Number(s.compraAvisoDias); return (s.compraAvisoDias != null && s.compraAvisoDias !== '' && isFinite(v) && v >= 0 && v <= 30) ? Math.round(v) : 5; }
+function _cmpNorm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function _cmpDay(iso) { const p = String(iso).split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]) / 864e5; }
+function _cmpIso(day) { return new Date(Math.round(day) * 864e5).toISOString().slice(0, 10); }
+function _cmpFmt(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
+function _cmpValidISO(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && _cmpIso(_cmpDay(s)) === s; }
+function _cmpEf(x) { const q = +x.qtd || 0, p = +x.preco || 0, d = +x.desc || 0; return q ? (q * p - d) / q : p; }
+function _cmpNotaTotal(n) { if (n.total != null && n.total !== '' && isFinite(+n.total)) return +n.total; return (n.itens || []).reduce((s, x) => s + (+x.qtd || 0) * (+x.preco || 0) - (+x.desc || 0), 0); }
+
+// Cobertura: cada compra soma (durDias × qtd ÷ qtdPadrao) dias a partir do fim do estoque anterior (ou da data da compra, se já tinha acabado).
+function cmpCover(it) {
+  const buys = [];
+  cmpNotas().forEach(n => (n.itens || []).forEach(x => { if (x.itemId === it.id) buys.push({ d: n.data, qtd: +x.qtd || 0, preco: +x.preco || 0, desc: +x.desc || 0, loja: n.loja, marca: x.marca || '' }); }));
+  buys.sort((a, b) => a.d.localeCompare(b.d));
+  const dur = +it.durDias || 0, base = +it.qtdPadrao || 1;
+  let end = null;
+  if (dur && buys.length) buys.forEach(b => { const start = end == null ? _cmpDay(b.d) : Math.max(end, _cmpDay(b.d)); end = start + dur * (b.qtd / base); });
+  return { buys, last: buys.length ? buys[buys.length - 1] : null, end };
+}
+
+function cmpPlan(today) {
+  const td = _cmpDay(today), aviso = _cmpAviso();
+  const rows = cmpItens().filter(i => i.ativo !== false).map(it => {
+    const c = cmpCover(it); let st, left = null, end = null;
+    if (it.grupo === 'estoque') st = it.estoque === 'acabou' ? 'acabou' : 'ok';
+    else if (c.end == null) st = 'semdados';
+    else { end = Math.round(c.end); left = end - td; st = left <= 0 ? 'acabou' : (left <= aviso ? 'aviso' : 'ok'); }
+    return { it, c, st, left, end, preco: c.last ? _cmpEf(c.last) : (+it.preco || 0) };
+  });
+  const timed = rows.filter(r => r.end != null).sort((a, b) => a.end - b.end);
+  const out = rows.filter(r => r.st === 'acabou'), warn = rows.filter(r => r.st === 'aviso').sort((a, b) => a.end - b.end);
+  let banner;
+  if (!rows.length) banner = { k: 'vazio' };
+  else if (out.length) banner = { k: 'falta', itens: out };
+  else if (warn.length) banner = { k: 'aviso', row: warn[0], ate: _cmpIso(warn[0].end - CMP_MARGEM) };
+  else if (timed.length) banner = { k: 'ok', row: timed[0], em: _cmpIso(timed[0].end - aviso) };
+  else banner = { k: 'ok0' };
+  const S = timed.length ? Math.max(td, timed[0].end - CMP_MARGEM) : td;
+  const lista = rows.filter(r => r.it.grupo === 'estoque' ? r.st === 'acabou' : (r.end != null && r.end <= S + CMP_HORIZ));
+  const custo = r => (r.preco || 0) * (+r.it.qtdPadrao || 1);
+  return { rows, timed, banner, lista, diaSugerido: _cmpIso(S), total: lista.reduce((s, r) => s + custo(r), 0), custo };
+}
+
+// Insights só com regras locais (sem IA): preço, intervalo real e gasto por mês
+function cmpInsights() {
+  const out = [];
+  const money = v => fmtBRL(v);
+  cmpItens().forEach(it => {
+    const b = cmpCover(it).buys; if (b.length < 2) return;
+    if (it.noPreco) return;
+    const a = b[b.length - 2], z = b[b.length - 1], ea = _cmpEf(a), ez = _cmpEf(z);
+    if (!(ea > 0 && ez > 0)) return;
+    if (a.loja && z.loja && _cmpNorm(a.loja) !== _cmpNorm(z.loja)) {
+      if (Math.abs(ez - ea) / Math.min(ea, ez) >= 0.05) out.push({ t: 'preco', txt: `${it.nome}: ${a.loja} ${money(ea)} · ${z.loja} ${money(ez)} por un. (${Math.round(Math.abs(ez - ea) / Math.min(ea, ez) * 100)}% de diferença entre as lojas)` });
+      return;
+    }
+    if (a.marca && z.marca && _cmpNorm(a.marca) !== _cmpNorm(z.marca)) { out.push({ t: 'preco', txt: `${it.nome}: marca diferente (${a.marca} → ${z.marca}), ${money(ea)} → ${money(ez)} por un.` }); return; }
+    const pe = (ez - ea) / ea * 100, ps = a.preco > 0 ? (z.preco - a.preco) / a.preco * 100 : 0;
+    if (Math.abs(pe) >= 5 || Math.abs(ps) >= 5) {
+      const shelf = Math.abs(ps - pe) >= 5 ? ` · na prateleira ${money(a.preco)} → ${money(z.preco)} (${ps > 0 ? '+' : ''}${Math.round(ps)}%)` : '';
+      out.push({ t: 'preco', txt: `${it.nome}: ${money(ea)} → ${money(ez)} por un. (${pe > 0 ? '+' : ''}${Math.round(pe)}%)${shelf}` });
+    }
+  });
+  cmpItens().filter(i => i.grupo !== 'estoque' && +i.durDias).forEach(it => {
+    const b = cmpCover(it).buys; if (b.length < 2) return;
+    const a = b[b.length - 2], z = b[b.length - 1], base = +it.qtdPadrao || 1;
+    const real = _cmpDay(z.d) - _cmpDay(a.d), prev = (+it.durDias) * (a.qtd / base);
+    if (prev > 0 && real >= 7 && Math.abs(real - prev) / prev >= 0.15) {
+      const sug = Math.max(1, Math.round(real / (a.qtd / base)));
+      out.push({ t: 'intervalo', id: it.id, sug, txt: `${it.nome}: você recomprou depois de ${real} dias; a previsão era ${Math.round(prev)}.` });
+    }
+  });
+  return out;
+}
+function cmpMonthly() {
+  const m = {}; let vr = 0; try { vr = finBenefitStats().credit || 0; } catch (e) {}
+  const catOf = {}; cmpItens().forEach(i => { catOf[i.id] = i.cat || 'outros'; });
+  cmpNotas().forEach(n => {
+    if (!n.data) return; const ym = n.data.slice(0, 7); const M = m[ym] = m[ym] || { total: 0, cats: {}, rastreado: 0 };
+    M.total += _cmpNotaTotal(n);
+    (n.itens || []).forEach(x => { const v = (+x.qtd || 0) * (+x.preco || 0) - (+x.desc || 0); const c = catOf[x.itemId] || 'outros'; M.cats[c] = (M.cats[c] || 0) + v; M.rastreado += v; });
+  });
+  return Object.keys(m).sort().slice(-3).reverse().map(ym => {
+    const M = m[ym], extra = Math.max(0, M.total - M.rastreado);
+    return { ym, total: M.total, pct: vr ? Math.round(M.total / vr * 100) : null, cats: M.cats, extra };
+  });
+}
+
+function cmpCardHTML() {
+  const today = todayStr(), P = cmpPlan(today), aviso = _cmpAviso();
+  const bn = P.banner;
+  let bnHTML = '', bnBg = 'var(--bg-secondary,#EFE9DC)', bnFg = 'var(--text-primary)';
+  if (bn.k === 'falta') { bnBg = '#F4D9D3'; bnFg = '#5a1d12'; bnHTML = `<b>Já faltou:</b> ${bn.itens.map(r => _esc(r.it.nome)).join(', ')}. Faça o mercado hoje.`; }
+  else if (bn.k === 'aviso') { bnBg = '#F6E3C2'; bnFg = '#5a3a08'; bnHTML = `<b>Faça o mercado até ${_cmpFmt(bn.ate)}.</b> ${_esc(bn.row.it.nome)} acaba em ${_cmpFmt(_cmpIso(bn.row.end))}.`; }
+  else if (bn.k === 'ok') { bnBg = '#DDE6CF'; bnFg = '#27500A'; bnHTML = `<b>Tudo coberto.</b> Próximo aviso em ${_cmpFmt(bn.em)} (${_esc(bn.row.it.nome)}).`; }
+  else if (bn.k === 'ok0') { bnHTML = 'Os itens ainda não têm duração ou compra registrada. Ajuste abaixo ou importe as notas.'; }
+  const imp = `<details class="mt-3" ${bn.k === 'vazio' ? 'open' : ''}><summary class="text-sm" style="cursor:pointer">📥 Importar notas do chat</summary>
+    <div class="text-xs text-muted" style="margin:6px 0">Mande as fotos das notas no chat do projeto e peça o bloco "compras-v1". Cole aqui o bloco que ele devolver. Importar de novo a mesma nota não duplica.</div>
+    <textarea id="cmp-pack" rows="3" class="form-input" style="resize:vertical;font-size:.78rem" placeholder='{"personalOS":"compras-v1", ...}'></textarea>
+    <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px;border:1px solid var(--accent);color:var(--accent)" onclick="cmpImportar()">Importar compras</button></details>`;
+  if (bn.k === 'vazio') {
+    return `<div class="card mb-4"><div class="font-semibold mb-1">🛒 Compras</div>
+      <div class="text-sm text-muted">Aqui o app mostra até quando cada compra cobre e avisa antes de faltar. Para começar, importe as notas.</div>${imp}</div>`;
+  }
+  const col = r => r.st === 'acabou' ? 'var(--danger)' : (r.st === 'aviso' ? '#BA7517' : 'var(--success,#3B6D11)');
+  const cover = P.rows.filter(r => r.it.grupo !== 'estoque').sort((a, b) => (a.end == null) - (b.end == null) || a.end - b.end);
+  const coverHTML = cover.map(r => {
+    const dur = (+r.it.durDias || 0) * ((r.c.last ? r.c.last.qtd : 1) / (+r.it.qtdPadrao || 1));
+    const w = r.end == null || !dur ? 0 : Math.max(0, Math.min(100, Math.round(r.left / dur * 100)));
+    const tx = r.end == null ? 'sem compra registrada' : (r.st === 'acabou' ? `acabou em ${_cmpFmt(_cmpIso(r.end))}` : `cobre até ${_cmpFmt(_cmpIso(r.end))} · ${r.left} d`);
+    return `<div style="padding:6px 0;border-bottom:1px solid var(--border)">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="text-sm">${_esc(r.it.nome)}</span><span class="text-xs" style="color:${col(r)};white-space:nowrap">${tx}</span></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:3px"><div style="flex:1;height:4px;background:var(--border);border-radius:2px"><div style="width:${w}%;height:4px;background:${col(r)};border-radius:2px"></div></div><span class="text-xs text-muted">${_esc(r.it.loja || CMP_GRUPOS[r.it.grupo])}</span></div></div>`;
+  }).join('');
+  const est = P.rows.filter(r => r.it.grupo === 'estoque').sort((a, b) => _cmpNorm(a.it.nome).localeCompare(_cmpNorm(b.it.nome)));
+  const estHTML = est.length ? `<div class="font-semibold text-sm mt-3 mb-1">Por estoque <span class="text-xs text-muted" style="font-weight:400">— só entra na lista quando você marca "acabou"</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${est.map(r => { const ac = r.st === 'acabou'; return `<button type="button" class="btn btn-ghost btn-sm" style="${ac ? 'border:1px solid var(--danger);color:var(--danger)' : ''}" onclick="cmpEstoque('${r.it.id}','${ac ? 'tem' : 'acabou'}')" title="${ac ? 'Marcar que tem' : 'Marcar que acabou'}">${_esc(r.it.nome)} · ${ac ? 'acabou' : 'tenho'}</button>`; }).join('')}</div>` : '';
+  let vr = 0; try { vr = finBenefitStats().credit || 0; } catch (e) {}
+  const lojas = [...new Set(P.lista.map(r => r.it.loja || 'Sem loja'))];
+  const listaHTML = P.lista.length ? `<div class="font-semibold text-sm mt-3 mb-1">Lista do próximo mercado <span class="text-xs text-muted" style="font-weight:400">— sugerido até ${_cmpFmt(P.diaSugerido)}, com o que acaba até ${CMP_HORIZ} dias depois</span></div>` +
+    lojas.map(l => { const rs = P.lista.filter(r => (r.it.loja || 'Sem loja') === l); return `<div class="text-xs text-muted mt-2">${_esc(l)} · ${fmtBRL(rs.reduce((s, r) => s + P.custo(r), 0))}</div>` + rs.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--border)"><span class="text-sm">${_esc(r.it.nome)} <span class="text-xs text-muted">${+r.it.qtdPadrao > 1 ? '× ' + (+r.it.qtdPadrao) : ''}</span></span><span style="display:flex;align-items:center;gap:6px"><span class="text-xs text-muted">${r.preco ? fmtBRL(P.custo(r)) : '—'}</span><button type="button" class="btn btn-ghost btn-sm" onclick="cmpComprei('${r.it.id}')">Comprei</button></span></div>`).join(''); }).join('') +
+    `<div class="text-sm mt-2">Estimado: <b>${fmtBRL(P.total)}</b>${vr ? ` · <b>${Math.round(P.total / vr * 100)}%</b> do crédito médio do VR/VA (${fmtBRL(vr)})` : ''} <button type="button" class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="cmpCopiar()">Copiar lista</button></div>` : '';
+  const ins = cmpInsights(), mo = cmpMonthly();
+  const mn = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', '');
+  const insHTML = (ins.length || mo.length) ? `<div class="font-semibold text-sm mt-3 mb-1">Insights</div>` +
+    mo.map(x => `<div class="text-sm" style="margin-bottom:4px"><b>${mn(x.ym)}:</b> ${fmtBRL(x.total)}${x.pct != null ? ` (${x.pct}% do VR/VA)` : ''}<span class="text-xs text-muted"> · ${Object.keys(x.cats).filter(c => x.cats[c] > 0.005).map(c => `${CMP_CATS[c] || c} ${fmtBRL(x.cats[c])}`).join(' · ')}${x.extra > 0.5 ? ` · avulsos ${fmtBRL(x.extra)}` : ''}</span></div>`).join('') +
+    ins.map(x => `<div class="text-sm" style="margin-bottom:4px">${x.t === 'preco' ? '💲' : '⏱'} ${_esc(x.txt)}${x.t === 'intervalo' ? ` <button type="button" class="btn btn-ghost btn-sm" onclick="cmpSetDur('${x.id}',${x.sug})">Usar ${x.sug} d</button>` : ''}</div>`).join('') : '';
+  const cfgRows = cmpItens().slice().sort((a, b) => _cmpNorm(a.nome).localeCompare(_cmpNorm(b.nome))).map(it => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:3px 0" class="text-xs">
+      <input type="checkbox" ${it.ativo !== false ? 'checked' : ''} onchange="cmpCfg('${it.id}','ativo',this.checked)"><span style="width:150px">${_esc(it.nome)}</span>
+      <select class="form-input" style="width:100px;padding:2px 6px;height:28px" onchange="cmpCfg('${it.id}','grupo',this.value)">${Object.keys(CMP_GRUPOS).map(g => `<option value="${g}" ${it.grupo === g ? 'selected' : ''}>${CMP_GRUPOS[g]}</option>`).join('')}</select>
+      dura <input class="form-input" style="width:56px;padding:2px 6px;height:28px" value="${it.durDias || ''}" onchange="cmpCfg('${it.id}','durDias',this.value)"> d
+      por <input class="form-input" style="width:46px;padding:2px 6px;height:28px" value="${it.qtdPadrao || 1}" onchange="cmpCfg('${it.id}','qtdPadrao',this.value)"> un.
+      <input class="form-input" style="width:110px;padding:2px 6px;height:28px" value="${_esc(it.loja || '')}" placeholder="loja" onchange="cmpCfg('${it.id}','loja',this.value)"></div>`).join('');
+  return `<div class="card mb-4" id="cmp-card">
+    <div class="flex items-center justify-between mb-2" style="flex-wrap:wrap;gap:6px"><div class="font-semibold">🛒 Compras</div><span class="text-xs text-muted">aviso ${aviso} dias antes de acabar</span></div>
+    <div class="text-sm" style="background:${bnBg};color:${bnFg};border-radius:8px;padding:10px 12px;margin-bottom:8px">${bnHTML}</div>
+    <div class="font-semibold text-sm mt-2 mb-1">Cobertura</div>${coverHTML || '<div class="text-xs text-muted">Nenhum item com duração.</div>'}
+    ${estHTML}${listaHTML}${insHTML}${imp}
+    <details class="mt-3"><summary class="text-sm" style="cursor:pointer">⚙ Itens, duração e aviso</summary><div class="mt-2">
+      <div class="text-xs mb-2">Avisar <input class="form-input" style="width:50px;padding:2px 6px;height:28px" value="${aviso}" onchange="cmpAvisoSet(this.value)"> dias antes de acabar</div>${cfgRows}
+      <div class="text-xs text-muted mt-1">"Dura" é quantos dias dura a quantidade de "por un.". Comprar o dobro soma o dobro de dias. Quando você recompra antes ou depois do previsto, o app sugere ajustar.</div></div></details></div>`;
+}
+function _cmpRerender() { const h = document.getElementById('cmp-card-host'); if (!h) return; const open = [...h.querySelectorAll('details')].map(d => d.open); const ta = (document.getElementById('cmp-pack') || {}).value || ''; h.innerHTML = cmpCardHTML(); [...h.querySelectorAll('details')].forEach((d, i) => { if (open[i] != null) d.open = open[i]; }); const t2 = document.getElementById('cmp-pack'); if (t2 && ta) t2.value = ta; }
+function _cmpItem(id) { return cmpItens().find(x => x.id === id); }
+function cmpEstoque(id, v) { const it = _cmpItem(id); if (!it) return; it.estoque = v === 'acabou' ? 'acabou' : 'tem'; it.estoqueAt = todayStr(); save(); _cmpRerender(); }
+function cmpAvisoSet(v) { const n = Math.round(Number(String(v).replace(',', '.'))); STATE.settings = STATE.settings || {}; STATE.settings.compraAvisoDias = (isFinite(n) && n >= 0 && n <= 30) ? n : 5; save(); _cmpRerender(); }
+function cmpSetDur(id, d) { const it = _cmpItem(id); if (!it) return; it.durDias = +d; save(); _cmpRerender(); }
+function cmpCfg(id, f, val) {
+  const it = _cmpItem(id); if (!it) return;
+  if (f === 'ativo') it.ativo = !!val;
+  else if (f === 'grupo') { if (CMP_GRUPOS[val]) it.grupo = val; }
+  else if (f === 'loja') it.loja = String(val || '').trim().slice(0, 40);
+  else { const n = Number(String(val).replace(',', '.')); if (f === 'durDias') it.durDias = isFinite(n) && n > 0 ? Math.round(n) : null; if (f === 'qtdPadrao') it.qtdPadrao = isFinite(n) && n > 0 ? n : 1; }
+  save(); _cmpRerender();
+}
+function _cmpNotaPara(data, loja, ref) {
+  const k = _cmpNorm(loja); let n = ref ? cmpNotas().find(x => x.ref === ref) : null;
+  if (n) { n.data = data; n.loja = String(loja || '').slice(0, 40); return n; }
+  n = cmpNotas().find(x => x.data === data && _cmpNorm(x.loja) === k);
+  if (!n) { n = { id: uid(), data, loja: String(loja || '').slice(0, 40), itens: [] }; cmpNotas().push(n); }
+  if (ref) n.ref = ref;
+  return n;
+}
+function cmpComprei(id) {
+  const it = _cmpItem(id); if (!it) return;
+  const c = cmpCover(it), n = _cmpNotaPara(todayStr(), it.loja || 'Sem loja');
+  const prev = c.last ? { preco: c.last.preco, desc: 0 } : { preco: +it.preco || 0, desc: 0 };
+  const ex = n.itens.find(x => x.itemId === id);
+  if (ex) ex.qtd = (+ex.qtd || 0) + (+it.qtdPadrao || 1); else n.itens.push({ itemId: id, qtd: +it.qtdPadrao || 1, preco: prev.preco, desc: 0 });
+  n.total = null; n.updatedAt = Date.now(); it.estoque = 'tem'; it.estoqueAt = todayStr(); save(); _cmpRerender();
+}
+function cmpCopiar() {
+  const P = cmpPlan(todayStr()); const lojas = [...new Set(P.lista.map(r => r.it.loja || 'Sem loja'))];
+  const txt = lojas.map(l => l.toUpperCase() + '\n' + P.lista.filter(r => (r.it.loja || 'Sem loja') === l).map(r => `[ ] ${r.it.nome}${+r.it.qtdPadrao > 1 ? ' — ' + (+r.it.qtdPadrao) : ''}`).join('\n')).join('\n\n');
+  (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('🛒 Lista copiada'), () => prompt('Copie a lista:', txt));
+}
+
+// Bloco do chat. Formato:
+// {"personalOS":"compras-v1","itens":[{"nome":"Quark","grupo":"mensal","loja":"Assaí","cat":"alimento","dur":21,"qtdPadrao":12,"sobrescrever":false}],
+//  "notas":[{"ref":"assai-dez26","data":"AAAA-MM-DD","loja":"Assaí","total":304.68,"itens":[{"nome":"Quark","qtd":12,"preco":3.29,"desc":9.48,"marca":"Elegê"}]}]}
+// "marca" (opcional) evita comparar preço entre marcas diferentes; "noPreco":true no item desliga o insight de preço (ex.: mistura de produtos).
+// "ref" é opcional: importar de novo uma nota com a mesma ref atualiza a nota (inclusive a data) em vez de duplicar.
+function cmpImportar() {
+  const ta = document.getElementById('cmp-pack'); const raw = ta ? ta.value : '';
+  let pack = null;
+  try { const s = raw.indexOf('{'), e = raw.lastIndexOf('}'); pack = JSON.parse(raw.slice(s, e + 1)); }
+  catch (err) { toast('Não consegui ler o bloco. Cole o bloco inteiro que o chat gerou.', true); return; }
+  if (!pack || pack.personalOS !== 'compras-v1' || (!Array.isArray(pack.itens) && !Array.isArray(pack.notas))) { toast('Bloco inválido. Peça ao chat para gerar de novo no formato compras-v1.', true); return; }
+  const num = (v, d) => { const n = Number(typeof v === 'string' ? v.replace(',', '.') : v); return isFinite(n) && n >= 0 ? n : d; };
+  const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  const itens = (pack.itens || []).slice(0, 150), notas = (pack.notas || []).slice(0, 60);
+  let nNovos = 0, nNotas = 0;
+  const achar = nome => cmpItens().find(i => _cmpNorm(i.nome) === _cmpNorm(nome));
+  const garantir = (x) => {
+    const nome = str(x.nome, 60); if (nome.length < 2) return null;
+    let it = achar(nome);
+    const grupo = CMP_GRUPOS[x.grupo] ? x.grupo : null, cat = CMP_CATS[x.cat] ? x.cat : null;
+    if (!it) {
+      it = { id: uid(), nome, grupo: grupo || 'estoque', loja: str(x.loja, 40), cat: cat || 'outros', durDias: num(x.dur, 0) || null, qtdPadrao: num(x.qtdPadrao, 1) || 1, preco: num(x.preco, 0) || 0, estoque: 'tem', ativo: true, noPreco: x.noPreco === true };
+      cmpItens().push(it); nNovos++;
+    } else if (x.sobrescrever === true) {
+      if (grupo) it.grupo = grupo; if (cat) it.cat = cat; if (x.loja != null) it.loja = str(x.loja, 40);
+      if (x.dur != null) it.durDias = num(x.dur, 0) || null; if (x.qtdPadrao != null) it.qtdPadrao = num(x.qtdPadrao, 1) || 1;
+    }
+    return it;
+  };
+  itens.forEach(x => { if (x && typeof x === 'object') garantir(x); });
+  notas.forEach(n => {
+    if (!n || typeof n !== 'object' || !_cmpValidISO(n.data) || !Array.isArray(n.itens)) return;
+    const nota = _cmpNotaPara(n.data, str(n.loja, 40) || 'Sem loja', str(n.ref, 60));
+    nota.itens = []; nota.total = n.total != null && n.total !== '' ? num(n.total, null) : null; nota.updatedAt = Date.now();
+    n.itens.slice(0, 80).forEach(l => {
+      if (!l || typeof l !== 'object') return;
+      const it = garantir({ nome: l.nome, loja: n.loja }); if (!it) return;
+      nota.itens.push({ itemId: it.id, qtd: num(l.qtd, 1) || 1, preco: num(l.preco, 0), desc: num(l.desc, 0), marca: str(l.marca, 30) });
+      if (!it.estoqueAt || n.data >= it.estoqueAt) it.estoque = 'tem';
+    });
+    nNotas++;
+  });
+  if (ta) ta.value = '';
+  save(); _cmpRerender();
+  toast(`Importei ${nNotas} nota${nNotas === 1 ? '' : 's'} e ${nNovos} item${nNovos === 1 ? '' : 's'} novo${nNovos === 1 ? '' : 's'}.`);
+}
+
+const _origRenderSubAreaV364 = renderSubAreaPage;
+renderSubAreaPage = function (subId) {
+  _origRenderSubAreaV364.apply(this, arguments);
+  if (subId !== _cmpSub()) return;
+  const page = document.getElementById('page-subarea'); if (!page || page.querySelector('#cmp-card-host')) return;
+  const host = document.createElement('div'); host.id = 'cmp-card-host'; host.innerHTML = cmpCardHTML();
+  const anchor = page.querySelector('.section-header');
+  if (anchor) anchor.insertAdjacentElement('afterend', host); else page.insertAdjacentElement('afterbegin', host);
+};
 
 </script>
 <script>
