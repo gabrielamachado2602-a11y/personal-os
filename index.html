@@ -3526,7 +3526,20 @@ function mealPlanParse(text) {
       extras.push({ id: x.id, name: en, portion: ep, kcal: ek });
     }
   }
-  return { plan: { id: 'main', kcalTarget, meals, importedAt: new Date().toISOString() }, extras };
+  // v3.79.0 — lista opcional de suplementos para o check diário (só nome; sem dose, sem horário)
+  const suplementos = [];
+  if (o.suplementos != null) {
+    if (!Array.isArray(o.suplementos) || o.suplementos.length > 30) return { error: 'Suplementos: no máximo 30 itens.' };
+    const sIds = new Set();
+    for (const x of o.suplementos) {
+      if (!x || typeof x.id !== 'string' || !/^[A-Za-z0-9_-]{1,50}$/.test(x.id) || sIds.has(x.id)) return { error: 'Suplemento sem código, repetido ou inválido.' };
+      sIds.add(x.id);
+      const sn = str(x.name, 60);
+      if (!sn) return { error: 'Suplemento "' + x.id + '" sem nome.' };
+      suplementos.push({ id: x.id, name: sn });
+    }
+  }
+  return { plan: { id: 'main', kcalTarget, meals, importedAt: new Date().toISOString() }, extras, suplementos };
 }
 function mealImportApply(text) {
   const r = mealPlanParse(text);
@@ -3536,8 +3549,10 @@ function mealImportApply(text) {
   STATE.mealPlan = rest.concat([r.plan]);
   let addedExtras = 0;
   (r.extras || []).forEach(x => { if (!mealExtrasCat().some(c => c.id === x.id)) { mealExtrasCat().push({ ...x, _mt: Date.now() }); addedExtras++; } });
+  let addedSupps = 0;
+  (r.suplementos || []).forEach(x => { if (!mealSuppCat().some(c => c.id === x.id)) { mealSuppCat().push({ ...x, _mt: Date.now() }); addedSupps++; } });
   save();
-  toast('🥗 Plano alimentar importado: ' + r.plan.meals.length + ' refeições' + (addedExtras ? ' e ' + addedExtras + ' extras' : ''));
+  toast('🥗 Plano alimentar importado: ' + r.plan.meals.length + ' refeições' + (addedExtras ? ', ' + addedExtras + ' extras' : '') + (addedSupps ? ', ' + addedSupps + ' suplementos' : ''));
   mealRefreshCard(_mealCardDate || new Date().toISOString().slice(0, 10));
   return true;
 }
@@ -3631,8 +3646,48 @@ function mealSaveLog(date, items, extras) {
   if (!STATE.mealLog) STATE.mealLog = [];
   const ex = STATE.mealLog.findIndex(x=>x.date===date);
   const rec = { date, items: items||{}, extras: extras||[], _mt: Date.now() };
+  if (ex>=0 && STATE.mealLog[ex].supps) rec.supps = STATE.mealLog[ex].supps; // v3.79.0: não perder o check de suplementos
   if (ex>=0) STATE.mealLog[ex]=rec; else STATE.mealLog.push(rec);
   save();
+}
+
+// ── SUPLEMENTOS (v3.79.0) ────────────────────────────────────────────────────
+// Catálogo privado STATE.mealSuppCat = [{id,name,_mt}] (nomes só nos dados privados, nunca no código).
+// Check do dia: STATE.mealLog[].supps = { [id]: true }. Sem dose, horário nem kcal: só "tomei hoje".
+let _mealSuppEditOpen = false;
+function mealSuppCat() { if (!Array.isArray(STATE.mealSuppCat)) STATE.mealSuppCat = []; return STATE.mealSuppCat; }
+function mealSuppToggle(date, id) {
+  if (!STATE.mealLog) STATE.mealLog = [];
+  let rec = STATE.mealLog.find(x => x.date === date);
+  if (!rec) { rec = { date, items: {}, extras: [] }; STATE.mealLog.push(rec); }
+  const supps = { ...(rec.supps || {}) };
+  if (supps[id]) delete supps[id]; else supps[id] = true;
+  rec.supps = supps; rec._mt = Date.now();
+  save();
+  mealRefreshCard(date);
+}
+function mealSuppAdd() {
+  const el = document.getElementById('msupp-name');
+  const name = (el?.value || '').trim().slice(0, 60);
+  if (!name) { toast('Dê um nome ao suplemento'); return; }
+  mealSuppCat().push({ id: 's_' + Date.now().toString(36), name, _mt: Date.now() });
+  _mealSuppEditOpen = true;
+  save();
+  mealRefreshCard(_mealCardDate || new Date().toISOString().slice(0, 10));
+}
+function mealSuppRename(id, value) {
+  const c = mealSuppCat().find(x => x.id === id); const v = String(value || '').trim().slice(0, 60);
+  if (!c || !v) return;
+  c.name = v; c._mt = Date.now(); save();
+  mealRefreshCard(_mealCardDate || new Date().toISOString().slice(0, 10));
+}
+function mealSuppRemove(id) {
+  const c = mealSuppCat().find(x => x.id === id); if (!c) return;
+  if (!confirm('Tirar "' + c.name + '" da lista de suplementos? O que você já marcou nos dias anteriores continua guardado.')) return;
+  STATE.mealSuppCat = mealSuppCat().filter(x => x.id !== id);
+  _mealSuppEditOpen = true;
+  save();
+  mealRefreshCard(_mealCardDate || new Date().toISOString().slice(0, 10));
 }
 
 function mealKcalConsumed(date) {
@@ -3840,6 +3895,35 @@ function mealChecklistCardHTML(date) {
     </div>
   </details>`;
 
+  const supCat = mealSuppCat();
+  const supTaken = log?.supps || {};
+  const supDone = supCat.filter(c => supTaken[c.id]).length;
+  const suppRows = supCat.map(c => `<label style="display:flex;align-items:center;gap:10px;padding:7px 0;cursor:pointer">
+      <input type="checkbox" ${supTaken[c.id] ? 'checked' : ''} onchange="mealSuppToggle('${date}','${c.id}')" style="width:20px;height:20px;accent-color:var(--accent);flex-shrink:0">
+      <span class="text-xs" style="flex:1;${supTaken[c.id] ? 'text-decoration:line-through;color:var(--muted)' : ''}">${_esc(c.name)}</span>
+    </label>`).join('');
+  const suppEdit = `<details style="margin-top:6px" ${_mealSuppEditOpen ? 'open' : ''} ontoggle="_mealSuppEditOpen=this.open">
+      <summary class="text-xs text-muted" style="cursor:pointer">✎ Editar lista de suplementos</summary>
+      ${supCat.map(c => `<div style="display:flex;gap:4px;align-items:center;margin-top:6px">
+        <input class="inp" value="${_esc(c.name)}" onchange="mealSuppRename('${c.id}',this.value)" style="flex:1;font-size:.75rem;padding:4px 8px;height:30px">
+        <button aria-label="remover" onclick="mealSuppRemove('${c.id}')" style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:.9rem;padding:0 4px">✕</button>
+      </div>`).join('')}
+      <div style="display:flex;gap:4px;margin-top:8px">
+        <input id="msupp-name" class="inp" placeholder="Novo suplemento" style="flex:1;font-size:.75rem;padding:4px 8px;height:30px">
+        <button onclick="mealSuppAdd()" class="btn btn-sm" style="height:30px;font-size:.75rem;padding:0 10px;background:var(--accent);color:#fff;border:none;border-radius:8px">+ Lista</button>
+      </div>
+    </details>`;
+  const suppSection = `<details class="meal-section" style="border-bottom:1px solid var(--border);padding:8px 0" open>
+    <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;user-select:none">
+      <div style="font-size:.85rem;font-weight:600;flex:1">💊 Suplementos</div>
+      <div class="text-xs" style="color:${supDone ? '#5C8C5C' : 'var(--muted)'};font-weight:600">${supCat.length ? supDone + '/' + supCat.length : ''}</div>
+    </summary>
+    <div style="padding:4px 0 2px 0">
+      ${suppRows || '<div class="text-xs text-muted" style="padding:6px 0">Sua lista de suplementos está vazia. Adicione em ✎ Editar lista.</div>'}
+      ${suppEdit}
+    </div>
+  </details>`;
+
   return `<div class="card mb-3" id="meal-checklist-card">
     <div class="flex items-center justify-between mb-2">
       <div class="font-semibold">🥗 Plano Alimentar</div>
@@ -3848,6 +3932,7 @@ function mealChecklistCardHTML(date) {
     ${kcalBar}
     ${mealsHTML}
     ${extrasSection}
+    ${suppSection}
     <details style="margin-top:10px"><summary class="text-xs text-muted" style="cursor:pointer">Trocar o plano alimentar</summary>${mealImportUIHTML()}</details>
   </div>`;
 }
@@ -8762,7 +8847,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.78.0';
+const APP_VERSION = '3.79.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
