@@ -8585,7 +8585,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.71.1';
+const APP_VERSION = '3.72.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -11851,6 +11851,161 @@ let _inboxSuggestShown = {};
 function applyInboxSuggestion(id) { openInboxProcess(id); }
 
 // ═════════════ PÁGINA "INTELIGÊNCIA" ═════════════
+// ── v3.72.0 — Inteligência: análise escrita pelo Claude (só leitura) + ajuste das metas de hábito ──
+// A análise vem do arquivo `inteligencia/analise.json` do repositório PRIVADO de dados (o app só LÊ, com o token que já existe
+// no aparelho). A cópia fica em localStorage para abrir offline; não entra no STATE nem no backup (é derivada e se refaz).
+const ANALISE_PATH = 'inteligencia/analise.json', ANALISE_CACHE = 'personalOS_analise', ANALISE_TTL = 10 * 60 * 1000;
+let _analiseSt = { status: 'idle', err: '', at: 0 };
+function _analiseOk(a) { return !!a && typeof a === 'object' && a.schema === 'analise-v1' && Array.isArray(a.findings) && Array.isArray(a.sections); }
+function analiseCached() { try { const j = JSON.parse(localStorage.getItem(ANALISE_CACHE) || 'null'); return _analiseOk(j) ? j : null; } catch (e) { return null; } }
+async function analiseRefresh(force) {
+  if (!ghIsConnected()) { _analiseSt = { status: 'nogh', err: '', at: Date.now() }; _analiseDraw(); return; }
+  if (_analiseSt.status === 'loading') return;
+  if (!force && _analiseSt.status === 'ok' && Date.now() - _analiseSt.at < ANALISE_TTL) return;
+  _analiseSt = { status: 'loading', err: '', at: _analiseSt.at }; _analiseDraw();
+  try {
+    const r = await ghApi('/contents/' + ANALISE_PATH, { headers: { Accept: 'application/vnd.github.raw+json' } });
+    if (r.status === 404) _analiseSt = { status: 'none', err: '', at: Date.now() };
+    else if (!r.ok) throw new Error('o GitHub respondeu ' + r.status);
+    else {
+      const txt = await r.text();
+      if (txt.length > 400000) throw new Error('arquivo grande demais');
+      const j = JSON.parse(txt);
+      if (!_analiseOk(j)) throw new Error('formato inesperado');
+      try { localStorage.setItem(ANALISE_CACHE, txt); } catch (e) {}
+      _analiseSt = { status: 'ok', err: '', at: Date.now() };
+    }
+  } catch (e) { _analiseSt = { status: 'err', err: (e && e.message) || String(e), at: Date.now() }; }
+  _analiseDraw();
+}
+(function () {
+  if (document.getElementById('analise-css')) return;
+  const st = document.createElement('style'); st.id = 'analise-css';
+  st.textContent = `.an-find{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:12px 0;border-top:1px solid var(--border)}.an-find:first-child{border-top:0;padding-top:2px}
+.an-n{font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-weight:600;font-size:1.4rem;line-height:1;color:var(--accent)}
+.an-tag{display:inline-block;font-size:.66rem;letter-spacing:.04em;text-transform:uppercase;border:1px solid var(--border);border-radius:5px;padding:0 6px;margin-right:6px;color:var(--text2);background:var(--surface)}
+.an-tag.hipotese{border-style:dashed}.an-tag.sugestao{background:var(--accent);border-color:var(--accent);color:#fff}
+.an-line{margin:4px 0;font-size:.9rem}.an-math{color:var(--text2);font-size:.78rem;margin-top:3px}.an-svg{width:100%;max-width:440px;height:auto;display:block}
+.an-legend{font-size:.76rem;color:var(--text2);display:flex;gap:14px;flex-wrap:wrap;margin:4px 0}.an-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.an-prog{display:grid;grid-template-columns:minmax(120px,170px) 1fr 40px;gap:2px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}.an-prog:first-child{border-top:0}
+.an-bar{height:9px;background:var(--surface2);border-radius:6px;overflow:hidden}.an-bar span{display:block;height:100%;background:var(--accent);border-radius:6px}.an-ptxt{grid-column:1/-1;font-size:.78rem;color:var(--text2)}
+@media(max-width:560px){.an-prog{grid-template-columns:1fr 40px}.an-prog .an-bar{grid-column:1/-1;order:3}}`;
+  document.head.appendChild(st);
+})();
+function _anNum(v) { const n = Number(v); return isFinite(n) ? n : 0; }
+function _anNice(x) { if (!(x > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(x))), r = x / p; return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 5 ? 5 : 10) * p; }
+function _anTag(t) { const k = ({ fato: 'fato', hipotese: 'hipotese', sugestao: 'sugestao' })[t]; return k ? `<span class="an-tag ${k}">${({ fato: 'Fato', hipotese: 'Hipótese', sugestao: 'Sugestão' })[k]}</span>` : ''; }
+function _anBars(b) {
+  const labels = (Array.isArray(b.labels) ? b.labels : []).slice(0, 24).map(x => String(x).slice(0, 18));
+  const S = (Array.isArray(b.series) ? b.series : []).slice(0, 3).map(s => ({ name: String(s.name || '').slice(0, 60), grey: s.color === 'grey', vals: (Array.isArray(s.values) ? s.values : []).slice(0, 24).map(_anNum) }));
+  if (!labels.length || !S.length) return '';
+  const target = b.target != null ? _anNum(b.target) : null;
+  const rawMax = Math.max(1, ...S.flatMap(s => s.vals), target || 0);
+  const step = _anNice(rawMax / 3), mx = Math.ceil(rawMax / step) * step;
+  const W = 380, H = 168, L = 38, B = 26, T = 16, n = labels.length, ns = S.length, slot = (W - L - 8) / n, bw = Math.max(6, Math.min(30, (slot - 6) / ns)), sc = (H - B - T) / mx;
+  const fmt = v => (b.money && v >= 1000 ? (Math.round(v / 100) / 10).toLocaleString('pt-BR') + 'k' : Math.round(v * 10) / 10 + '').replace('.', ',');
+  let s = `<svg class="an-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${_esc(b.title || 'Gráfico')}">`;
+  for (let v = 0; v <= mx + 1e-9; v += step) { const y = H - B - v * sc; s += `<line x1="${L}" x2="${W - 6}" y1="${y}" y2="${y}" style="stroke:var(--border)" stroke-width="1"/><text x="${L - 6}" y="${y + 4}" font-size="10" text-anchor="end" style="fill:var(--text2)">${_esc(fmt(v))}</text>`; }
+  labels.forEach((lab, i) => {
+    const x0 = L + i * slot + (slot - ns * bw - (ns - 1) * 3) / 2;
+    S.forEach((se, j) => {
+      const v = se.vals[i] || 0, x = x0 + j * (bw + 3), h = v * sc, y = H - B - h, part = b.partialLast && i === n - 1 && j === 0, col = se.grey ? 'var(--text3)' : 'var(--accent)';
+      if (v > 0) s += `<path d="M${x},${H - B} V${y + 3} Q${x},${y} ${x + 3},${y} H${x + bw - 3} Q${x + bw},${y} ${x + bw},${y + 3} V${H - B} Z" style="${part ? `fill:none;stroke:${col};stroke-dasharray:3 2` : `fill:${col}`}" stroke-width="1.5"><title>${_esc(lab)}: ${_esc(se.name)} ${_esc(fmt(v))}</title></path>`;
+      else s += `<line x1="${x}" x2="${x + bw}" y1="${H - B - 1}" y2="${H - B - 1}" style="stroke:var(--text3)" stroke-width="2"/>`;
+      s += `<text x="${x + bw / 2}" y="${v > 0 ? y - 4 : H - B - 6}" font-size="10" font-weight="600" text-anchor="middle" style="fill:var(--text)">${_esc(fmt(v))}</text>`;
+    });
+    s += `<text x="${L + i * slot + slot / 2}" y="${H - 8}" font-size="10" text-anchor="middle" style="fill:var(--text2)">${_esc(lab)}</text>`;
+  });
+  if (target != null && target > 0) { const yt = H - B - target * sc; s += `<line x1="${L}" x2="${W - 6}" y1="${yt}" y2="${yt}" style="stroke:var(--text)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${W - 8}" y="${yt - 5}" font-size="10" text-anchor="end" style="fill:var(--text)">${_esc(String(b.targetLabel || 'meta').slice(0, 30))}</text>`; }
+  s += '</svg>';
+  const leg = S.length > 1 ? `<div class="an-legend">${S.map(se => `<span><i class="an-sw" style="background:${se.grey ? 'var(--text3)' : 'var(--accent)'}"></i>${_esc(se.name)}</span>`).join('')}</div>` : '';
+  return `<div style="margin:8px 0 14px"><div class="font-semibold text-sm">${_esc(b.title || '')}</div>${leg}${s}${b.caption ? `<div class="text-xs text-muted mt-1">${_esc(b.caption)}</div>` : ''}</div>`;
+}
+function _anCompare(b) {
+  const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 6); if (!rows.length) return '';
+  const mx = Math.max(1, ...rows.flatMap(r => [_anNum(r.a), _anNum(r.b)])), W = 380, u = _esc(String(b.unit || '').slice(0, 8));
+  let s = `<svg class="an-svg" viewBox="0 0 ${W} ${rows.length * 62 + 6}" role="img" aria-label="${_esc(b.title || 'Comparação')}">`;
+  rows.forEach((r, i) => { const y = i * 62 + 4, a = _anNum(r.a), c = _anNum(r.b), sc = (W - 130) / mx;
+    s += `<text x="0" y="${y + 12}" font-size="11" font-weight="600" style="fill:var(--text)">${_esc(String(r.label || '').slice(0, 50))}</text>`;
+    s += `<rect x="0" y="${y + 18}" width="${Math.max(2, a * sc)}" height="12" rx="3" style="fill:var(--text3)"><title>${_esc(b.aLabel || 'a')}: ${a} ${u}</title></rect><text x="${a * sc + 6}" y="${y + 28}" font-size="11" style="fill:var(--text2)">${_esc(b.aLabel || '')} ${a} ${u}</text>`;
+    s += `<rect x="0" y="${y + 34}" width="${Math.max(2, c * sc)}" height="12" rx="3" style="fill:var(--accent)"><title>${_esc(b.bLabel || 'b')}: ${c} ${u}</title></rect><text x="${c * sc + 6}" y="${y + 44}" font-size="11" font-weight="600" style="fill:var(--text)">${_esc(b.bLabel || '')} ${c} ${u}</text>`; });
+  s += '</svg>';
+  return `<div style="margin:8px 0 14px"><div class="font-semibold text-sm">${_esc(b.title || '')}</div><div class="an-legend"><span><i class="an-sw" style="background:var(--text3)"></i>${_esc(b.aLabel || '')}</span><span><i class="an-sw" style="background:var(--accent)"></i>${_esc(b.bLabel || '')}</span></div>${s}${b.caption ? `<div class="text-xs text-muted mt-1">${_esc(b.caption)}</div>` : ''}</div>`;
+}
+function _anBlock(b) {
+  if (!b || typeof b !== 'object') return '';
+  if (b.type === 'text') return `<div class="an-line">${_anTag(b.tag)}${_esc(String(b.text || '').slice(0, 900))}</div>`;
+  if (b.type === 'bars') return _anBars(b);
+  if (b.type === 'compare') return _anCompare(b);
+  if (b.type === 'progress') return (Array.isArray(b.rows) ? b.rows : []).slice(0, 20).map(r => { const p = Math.max(0, Math.min(100, Math.round(_anNum(r.pct))));
+    return `<div class="an-prog"><div class="font-semibold text-sm">${_esc(String(r.name || '').slice(0, 80))}</div><div class="an-bar"><span style="width:${p}%"></span></div><div class="text-xs" style="text-align:right">${p}%</div><div class="an-ptxt">${_esc(String(r.text || '').slice(0, 400))}</div></div>`; }).join('');
+  return '';
+}
+function analiseHTML(a) {
+  const F = a.findings.slice(0, 12).map((f, i) => `<div class="an-find"><div class="an-n">${i + 1}</div><div><div class="font-semibold">${_esc(String(f.title || '').slice(0, 200))}</div>` +
+    (Array.isArray(f.items) ? f.items.slice(0, 8) : []).map(it => `<div class="an-line">${_anTag(it.tag)}${_esc(String(it.text || '').slice(0, 900))}</div>`).join('') +
+    (f.math ? `<div class="an-math">${_esc(String(f.math).slice(0, 400))}</div>` : '') + '</div></div>').join('');
+  const SEC = a.sections.slice(0, 8).map(sec => `<div class="font-semibold mt-4 mb-2" style="font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-size:1.25rem">${_esc(String(sec.title || '').slice(0, 60))}</div><div class="card mb-3">${(Array.isArray(sec.blocks) ? sec.blocks.slice(0, 30) : []).map(_anBlock).join('')}</div>`).join('');
+  const L = Array.isArray(a.limits) && a.limits.length ? `<div class="font-semibold mt-4 mb-2" style="font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-size:1.25rem">O que esta análise não sabe</div><div class="card mb-3"><ul style="margin:0;padding-left:18px">${a.limits.slice(0, 10).map(x => `<li class="text-sm" style="margin:3px 0">${_esc(String(x).slice(0, 500))}</li>`).join('')}</ul></div>` : '';
+  return `<div class="card mb-3">${F || '<div class="text-sm text-muted">Sem achados.</div>'}</div>${SEC}${L}`;
+}
+function _analiseDraw() {
+  const el = document.getElementById('insights-analysis'); if (!el) return;
+  const a = analiseCached(), st = _analiseSt;
+  const when = iso => { try { return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+  let banner = '';
+  if (st.status === 'loading') banner = 'Buscando a análise mais recente…';
+  else if (st.status === 'nogh') banner = 'Conecte o GitHub em Configurações para receber a análise. Ela é escrita pelo Claude e guardada no seu repositório privado de dados.';
+  else if (st.status === 'none') banner = 'Ainda não existe uma análise no repositório de dados.';
+  else if (st.status === 'err') banner = 'Não consegui buscar a análise agora (' + _esc(st.err) + ').' + (a ? ' Mostrando a última cópia guardada neste aparelho.' : '');
+  const old = a && a.generatedAt && (Date.now() - new Date(a.generatedAt).getTime()) > 10 * 86400000;
+  const head = a ? `<div class="text-xs text-muted mb-2">Análise de <strong>${_esc(when(a.generatedAt))}</strong>${a.dataUntil ? ` · dados até ${_esc(when(a.dataUntil))}` : ''}${old ? ' · <span style="color:var(--warning)">⚠ análise antiga: pode não refletir o momento</span>' : ''} · só leitura <button class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="analiseRefresh(true)">↻ Atualizar</button></div>` : '';
+  el.innerHTML = `<div class="font-semibold mb-2" style="font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-size:1.35rem">O que mudou e o que pede atenção</div>` + head +
+    (banner ? `<div class="card mb-3 text-sm text-muted">${banner}${st.status !== 'loading' && st.status !== 'nogh' ? ` <button class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="analiseRefresh(true)">↻ Tentar de novo</button>` : ''}</div>` : '') +
+    (a ? analiseHTML(a) : '');
+}
+// ── Metas de hábito: o app sugere, você decide (nada muda sozinho) ──
+function _ymdToDate(s) { const p = String(s).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+function _dateKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _mondayOf(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+function habitCalibration() {
+  const out = [], thisMon = _mondayOf(new Date()), keepMap = (STATE.settings && STATE.settings.habitCalibKeep) || {};
+  (STATE.habits || []).forEach(h => {
+    if (h.active === false || h.frequency !== 'times_week') return;
+    const tgt = parseInt(h.target, 10); if (!(tgt >= 1)) return;
+    const ds = [...new Set((STATE.habitLogs || []).filter(l => l.habitId === h.id && l.done && l.date).map(l => l.date))].sort();
+    if (!ds.length) return;
+    const weeks = []; for (let w = _mondayOf(_ymdToDate(ds[0])); w < thisMon; w.setDate(w.getDate() + 7)) weeks.push(new Date(w));
+    const lc = Array.isArray(h.targetLog) && h.targetLog.length ? h.targetLog[h.targetLog.length - 1] : null; // depois de mudar a meta, recomeça a contar (só semanas inteiras depois da mudança)
+    const win = weeks.filter(w => !(lc && lc.date && w <= _ymdToDate(lc.date))).slice(-6); if (win.length < 4) return;
+    const counts = win.map(w => { const e = new Date(w); e.setDate(e.getDate() + 7); const a = _dateKey(w), b = _dateKey(e); return ds.filter(x => x >= a && x < b).length; });
+    const n = counts.length, hits = counts.filter(c => c >= tgt).length, avg = counts.reduce((s, c) => s + c, 0) / n;
+    if (keepMap[h.id] === todayStr().slice(0, 7)) return; // "manter" vale até o fim do mês
+    let to = null;
+    if (hits <= n / 3) { to = Math.max(1, Math.min(tgt - 1, Math.ceil(avg + 0.5))); if (to >= tgt) to = null; }
+    else if (hits >= n * 2 / 3 && tgt < 7) to = tgt + 1;
+    if (to) out.push({ h, tgt, to, counts, hits, n, avg });
+  });
+  return out;
+}
+function habitCalibHTML() {
+  const L = habitCalibration(); if (!L.length) return '';
+  return `<div class="card mb-4" style="border-left:3px solid var(--accent)"><div class="font-semibold mb-1">🎯 Metas de hábito: ajuste sugerido</div>
+    <div class="text-xs text-muted mb-2">Regra: sugiro baixar quando você bateu a meta em até 1/3 das últimas semanas, e subir quando bateu em 2/3 ou mais. Nada muda sem o seu toque.</div>
+    ${L.map(x => `<div style="padding:8px 0;border-top:1px solid var(--border)"><div class="text-sm"><strong>${_esc(x.h.title)}</strong>: meta ${x.tgt}×/semana. Últimas ${x.n} semanas: ${x.counts.join(', ')} (bateu a meta em ${x.hits} de ${x.n}; média ${(Math.round(x.avg * 10) / 10).toLocaleString('pt-BR')}). Sugestão: <strong>${x.to}×</strong>.</div>
+      <div class="flex gap-2 mt-2" style="flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="habitCalibApply('${x.h.id}',${x.to})">Aplicar ${x.to}×</button><button class="btn btn-ghost btn-sm" onclick="habitCalibKeep('${x.h.id}')">Manter ${x.tgt}× este mês</button></div></div>`).join('')}</div>`;
+}
+function habitCalibApply(id, to) {
+  const h = (STATE.habits || []).find(x => x.id === id); to = parseInt(to, 10); if (!h || !(to >= 1 && to <= 7)) return;
+  const from = h.target; h.target = to; h.updatedAt = Date.now();
+  (h.targetLog = Array.isArray(h.targetLog) ? h.targetLog : []).push({ date: todayStr(), from: +from, to });
+  save(); toast(`${h.title}: meta agora ${to}×/semana (era ${from}×)`); renderInsights();
+}
+function habitCalibKeep(id) {
+  STATE.settings.habitCalibKeep = { ...(STATE.settings.habitCalibKeep || {}), [id]: todayStr().slice(0, 7) };
+  saveLocal(); toast('Mantido até o fim do mês'); renderInsights();
+}
+
 function renderInsights() {
   const c = document.getElementById('page-insights');
   if (!c) return;
@@ -11859,12 +12014,12 @@ function renderInsights() {
   const order = { danger: 0, warn: 1, info: 2, ok: 3 };
   const fc = goals.map(g => ({ g, f: goalForecastText(g) })).filter(x => x.f).sort((a, b) => order[a.f.tone] - order[b.f.tone]);
   const pat = personalPatterns();
-  const M = inboxModels();
-  const ml = STATE.settings.mlStats || { hits: 0, total: 0 };
-  const nEx = M.counts.inbox + M.counts.tasks + M.counts.events + M.counts.goals;
   c.innerHTML = `
     <div class="section-header"><div class="section-title">Inteligência</div></div>
-    <div class="text-sm text-muted mb-4" style="max-width:640px">Tudo aqui é calculado no seu aparelho, a partir dos seus próprios registros. Nada é enviado para fora.</div>
+    <div class="text-sm text-muted mb-4" style="max-width:640px">O texto do topo é uma análise escrita pelo Claude a partir dos seus registros e guardada no seu repositório privado de dados; o app só lê esse arquivo. Os cálculos mais abaixo são feitos no seu aparelho. Esta página é só de leitura: nada aqui pede que você preencha algo.</div>
+    ${habitCalibHTML()}
+    <div id="insights-analysis"></div>
+    <div class="text-xs text-muted mb-2 mt-4" style="letter-spacing:.06em;text-transform:uppercase">Calculado no aparelho, na hora</div>
 
     <div class="card mb-4">
       <div class="font-semibold mb-2">🔮 Previsão das metas</div>
@@ -11883,13 +12038,8 @@ function renderInsights() {
         : pat.findings.length ? pat.findings.map(f => `<div class="item-row" style="align-items:flex-start"><div style="width:22px">${f.good ? '↗' : '↘'}</div><div class="item-content text-sm">${f.text}</div></div>`).join('') + `<div class="text-xs text-muted mt-2">Baseado em ${pat.weeks} semanas. Correlação, não prova de causa — use como pista.</div>`
         : `<div class="text-sm text-muted">${pat.weeks} semanas analisadas e nenhuma diferença forte (20%+) apareceu ainda.</div>`}
     </div>
-
-    <div class="card mb-4">
-      <div class="font-semibold mb-2">💡 Inbox que aprende</div>
-      <div class="text-sm">Aprendeu com <strong>${nEx}</strong> exemplos seus: ${M.counts.inbox} itens classificados da Inbox, ${M.counts.tasks} tarefas, ${M.counts.events} compromissos e ${M.counts.goals} metas.</div>
-      <div class="text-sm mt-2">${ml.total ? `Acertou <strong>${ml.hits} de ${ml.total}</strong> sugestões que você revisou (${Math.round(ml.hits / ml.total * 100)}%).` : 'Ainda sem sugestões revisadas. Elas aparecem como 💡 nos itens pendentes da Inbox.'}</div>
-      <div class="text-xs text-muted mt-2">Cada item que você classifica vira exemplo, e as sugestões melhoram sozinhas.</div>
-    </div>`;
+  `;
+  _analiseDraw(); analiseRefresh(false);
 }
 
 // ═════════════ INTEGRAÇÕES ═════════════

@@ -1,7 +1,7 @@
-// Personal OS 2027 — Service Worker v3.71.0
+// Personal OS 2027 — Service Worker v3.72.0
 // Estratégia: REDE PRIMEIRO para o app (sempre pega a versão mais nova quando há internet),
 // cache só como reserva quando estiver offline.
-const CACHE_NAME = 'personal-os-v3.71.1';
+const CACHE_NAME = 'personal-os-v3.72.0';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
