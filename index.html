@@ -730,6 +730,29 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
 .sidebar .nav-item{opacity:.92}
 .sidebar .nav-item:hover,.sidebar .nav-item.active{background:rgba(255,255,255,.13);opacity:1}
 .sidebar .sidebar-bottom{border-color:rgba(255,255,255,.14)}
+.dim-cap{background:var(--grain),var(--wine-leather);background-blend-mode:multiply,normal;border-radius:12px;padding:20px 22px 22px;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;position:relative;margin-bottom:14px}
+.dim-cap:after{content:"";position:absolute;left:22px;bottom:0;width:56px;height:3px;background:var(--dc,var(--accent-green));border-radius:3px 3px 0 0}
+.dim-cap .section-title,.dim-cap .section-sub{color:#F6E9E4;opacity:1}
+.dim-cap .section-title{font-style:italic;font-size:1.7rem}
+.dim-cap .section-sub{opacity:.8}
+.dim-cap-btn{background:rgba(255,255,255,.16);color:#fff;border:.5px solid rgba(255,255,255,.35);box-shadow:none;flex-shrink:0}
+.dim-cap-btn:hover{background:rgba(255,255,255,.26)}
+.dim-strip{display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-md);margin-bottom:14px}
+.dim-strip>div{padding:14px 18px;border-left:1px solid var(--border);min-width:0}
+.dim-strip>div:first-child{border-left:none}
+.dim-strip-n{font-family:'Playfair Display',Georgia,serif;font-weight:500;font-size:1.9rem;line-height:1.1;color:var(--accent);margin-top:2px}
+.dim-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:22px}
+.dim-tile{cursor:pointer;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;min-width:0;transition:box-shadow .15s,border-color .15s}
+.dim-tile:hover{box-shadow:var(--shadow-md);border-color:var(--border2)}
+.dim-tile-name{display:flex;align-items:center;gap:8px;font-weight:500;font-size:.9rem}
+.dim-tile-name:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sc,var(--accent));flex-shrink:0}
+.dim-tile-sub{font-size:.76rem;color:var(--text2);margin-top:3px;padding-left:16px}
+.dim-tile.is-empty{background:transparent;border-style:dashed}
+#page-dimension .card.mb-4{margin-bottom:16px}
+.dim-tile.is-empty .dim-tile-name{color:var(--text3)}
+.dim-tile.is-empty .dim-tile-name:before{background:var(--border)}
+.dim-tile.is-empty .dim-tile-sub{color:var(--text3)}
+@media(max-width:768px){.dim-tiles{grid-template-columns:1fr 1fr}.dim-strip>div{padding:12px 12px}.dim-strip-n{font-size:1.5rem}.dim-cap{padding:16px 16px 18px}.dim-cap .section-title{font-size:1.35rem}}
 </style>
 </head>
 <body>
@@ -8940,7 +8963,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.80.0';
+const APP_VERSION = '3.81.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -10459,9 +10482,9 @@ function renderDimensionPage(dimId) {
   const moduleLabels = {financial:'Financial OS', social:'Redes Sociais'};
   const platColors   = {linkedin:'#0A66C2', instagram:'#E1306C', tiktok:'#010101'};
 
-  const subCards = subs.map(sub => {
+  // v3.81.0 — tela da dimensão (visual "Capa de couro"): sub-áreas com conteúdo primeiro, vazias apagadas depois (ordem original mantida dentro de cada grupo)
+  const subTiles = subs.map(sub => {
     const subColor = sub.platform ? platColors[sub.platform]||dim.color : dim.color;
-    const icon = sub.module ? moduleIcons[sub.module]||'◎' : '◎';
     const subTasks = STATE.tasks.filter(t => t.sub === sub.id && t.status !== 'done' && t.status !== 'cancelled');
     const subHabitsN = STATE.habits.filter(h => h.sub === sub.id && h.active !== false).length;
     const subGoalsN = STATE.goals.filter(g => g.sub === sub.id && g.status !== 'abandoned').length;
@@ -10470,44 +10493,33 @@ function renderDimensionPage(dimId) {
     if (subTasks.length) bits.push(`${subTasks.length} tarefa${subTasks.length>1?'s':''}`);
     if (subHabitsN) bits.push(`${subHabitsN} hábito${subHabitsN>1?'s':''}`);
     if (subGoalsN) bits.push(`${subGoalsN} meta${subGoalsN>1?'s':''}`);
-    return `<div class="card" style="cursor:pointer;border-left:3px solid ${subColor}"
-          onclick="navigateToSub('${dimId}','${sub.id}')">
-        <div class="flex items-center gap-2 mb-1">
-          <span style="color:${subColor}">${icon}</span>
-          <span class="font-semibold text-sm">${sub.name}</span>${moduleTag}
-        </div>
-        <div class="text-xs" style="color:var(--text3)">${bits.length ? bits.join(' · ') : 'Vazio'}</div>
-      </div>`;
-  }).join('');
+    const empty = !bits.length;
+    return { empty, html: `<div class="dim-tile${empty?' is-empty':''}" style="--sc:${subColor}" onclick="navigateToSub('${dimId}','${sub.id}')">
+        <div class="dim-tile-name">${sub.name}${moduleTag}</div>
+        <div class="dim-tile-sub">${empty ? 'Vazio' : bits.join(' · ')}</div>
+      </div>` };
+  });
+  const subCards = subTiles.filter(x => !x.empty).concat(subTiles.filter(x => x.empty)).map(x => x.html).join('');
 
   document.getElementById('page-dimension').innerHTML = `<div class="page">
-    <div class="section-header" style="margin-bottom:20px">
+    <div class="dim-cap" style="--dc:${dim.color}">
       <div>
-        <div class="flex items-center gap-2 mb-1">
-          <div class="dim-dot" style="background:${dim.color};width:12px;height:12px"></div>
-          <div class="section-title">${dim.name}</div>
-        </div>
+        <div class="section-title">${dim.name}</div>
         <div class="section-sub">Clique em uma sub-área para explorar</div>
       </div>
-      <button class="btn btn-primary btn-sm" onclick="openTaskModal('','${dimId}')">+ Tarefa</button>
+      <button class="btn btn-sm dim-cap-btn" onclick="openTaskModal('','${dimId}')">+ Tarefa</button>
     </div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));margin-bottom:24px">
+    <div class="dim-strip">
+      <div><div class="stat-label">Tarefas ativas</div>
+        <div class="dim-strip-n">${dimTasks.length}</div>
+        ${dimOverdue.length>0?`<div class="stat-sub" style="color:var(--danger)">${dimOverdue.length} em atraso</div>`:''}</div>
+      <div><div class="stat-label">Metas em andamento</div>
+        <div class="dim-strip-n">${dimGoals.length}</div></div>
+      <div><div class="stat-label">Próximos compromissos</div>
+        <div class="dim-strip-n">${dimEvents.length}</div></div>
+    </div>
+    <div class="dim-tiles">
       ${subCards||'<div class="text-sm text-muted">Nenhuma sub-área. Adicione em Configurações.</div>'}
-    </div>
-    <div class="grid grid-3 mb-4">
-      <div class="stat-card">
-        <div class="stat-label">Tarefas ativas</div>
-        <div class="stat-value" style="color:${dim.color}">${dimTasks.length}</div>
-        ${dimOverdue.length>0?`<div class="stat-sub" style="color:var(--danger)">${dimOverdue.length} em atraso</div>`:''}
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Metas em andamento</div>
-        <div class="stat-value" style="color:${dim.color}">${dimGoals.length}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Próximos compromissos</div>
-        <div class="stat-value" style="color:${dim.color}">${dimEvents.length}</div>
-      </div>
     </div>
     ${(() => {
       const allGoals = STATE.goals.filter(g => g.dim === dimId && g.status !== 'abandoned');
