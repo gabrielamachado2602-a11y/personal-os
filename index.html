@@ -3513,7 +3513,20 @@ function mealPlanParse(text) {
   }
   let kcalTarget = 0;
   if (o.kcalTarget != null) { if (typeof o.kcalTarget !== 'number' || !isFinite(o.kcalTarget) || o.kcalTarget < 0 || o.kcalTarget > 10000) return { error: 'Meta de kcal inválida.' }; kcalTarget = Math.round(o.kcalTarget); }
-  return { plan: { id: 'main', kcalTarget, meals, importedAt: new Date().toISOString() } };
+  // v3.78.0 — lista opcional de "extras" frequentes (ovo cozido, fatia de queijo...). Entra no catálogo STATE.mealExtrasCat.
+  const extras = [];
+  if (o.extras != null) {
+    if (!Array.isArray(o.extras) || o.extras.length > 40) return { error: 'Extras: no máximo 40 itens.' };
+    const eIds = new Set();
+    for (const x of o.extras) {
+      if (!x || typeof x.id !== 'string' || !/^[A-Za-z0-9_-]{1,50}$/.test(x.id) || eIds.has(x.id)) return { error: 'Extra sem código, repetido ou inválido.' };
+      eIds.add(x.id);
+      const en = str(x.name, 60), ep = str(x.portion, 40), ek = kc(x.kcal);
+      if (!en || !ep || ek == null) return { error: 'Extra "' + x.id + '": nome, porção e kcal (0–5000) são obrigatórios.' };
+      extras.push({ id: x.id, name: en, portion: ep, kcal: ek });
+    }
+  }
+  return { plan: { id: 'main', kcalTarget, meals, importedAt: new Date().toISOString() }, extras };
 }
 function mealImportApply(text) {
   const r = mealPlanParse(text);
@@ -3521,8 +3534,10 @@ function mealImportApply(text) {
   if (mealPlanMeals().length && !confirm('Já existe um plano alimentar neste app. Trocar pelo novo? O histórico do checklist continua, desde que os códigos dos itens sejam os mesmos.')) return false;
   const rest = (Array.isArray(STATE.mealPlan) ? STATE.mealPlan : []).filter(x => x && x.id !== 'main');
   STATE.mealPlan = rest.concat([r.plan]);
+  let addedExtras = 0;
+  (r.extras || []).forEach(x => { if (!mealExtrasCat().some(c => c.id === x.id)) { mealExtrasCat().push({ ...x, _mt: Date.now() }); addedExtras++; } });
   save();
-  toast('🥗 Plano alimentar importado: ' + r.plan.meals.length + ' refeições');
+  toast('🥗 Plano alimentar importado: ' + r.plan.meals.length + ' refeições' + (addedExtras ? ' e ' + addedExtras + ' extras' : ''));
   mealRefreshCard(_mealCardDate || new Date().toISOString().slice(0, 10));
   return true;
 }
@@ -3552,6 +3567,64 @@ function mealEmptyCardHTML() {
 
 function mealGetLog(date) {
   return (STATE.mealLog||[]).find(x=>x.date===date) || null;
+}
+
+// ── EXTRAS FREQUENTES (v3.78.0) ──────────────────────────────────────────────
+// Catálogo privado STATE.mealExtrasCat = [{id,name,portion,kcal,_mt}] (sincroniza como o resto dos dados).
+// No dia, cada extra do catálogo vira UMA entrada no log: {id,name,cat,qty,kcal=qty×kcal do catálogo}.
+// Extras digitados na hora (sem "cat") continuam como antes.
+let _mealCatEditOpen = false;
+function mealExtrasCat() { if (!Array.isArray(STATE.mealExtrasCat)) STATE.mealExtrasCat = []; return STATE.mealExtrasCat; }
+function mealExtraQty(date, catId) { const e = (mealGetLog(date)?.extras || []).find(x => x.cat === catId); return e ? (e.qty || 0) : 0; }
+function mealExtraStep(date, catId, delta) {
+  const c = mealExtrasCat().find(x => x.id === catId); if (!c) return;
+  const log = mealGetLog(date);
+  const items = { ...(log?.items || {}) };
+  const extras = [...(log?.extras || [])];
+  const i = extras.findIndex(x => x.cat === catId);
+  const q = Math.max(0, Math.min(20, (i >= 0 ? (extras[i].qty || 0) : 0) + delta));
+  if (q === 0) { if (i >= 0) extras.splice(i, 1); }
+  else {
+    const rec = { id: i >= 0 ? extras[i].id : 'x_' + Date.now(), name: c.name, cat: catId, qty: q, kcal: q * (c.kcal || 0) };
+    if (i >= 0) extras[i] = rec; else extras.push(rec);
+  }
+  mealSaveLog(date, items, extras);
+  mealRefreshCard(date);
+}
+function mealCatAdd() {
+  const g = id => document.getElementById(id);
+  const name = (g('mcat-name')?.value || '').trim().slice(0, 60);
+  const portion = (g('mcat-portion')?.value || '').trim().slice(0, 40) || '1 porção';
+  const kcal = Math.max(0, Math.min(5000, parseInt(g('mcat-kcal')?.value || '0', 10) || 0));
+  if (!name) { toast('Dê um nome ao extra'); return; }
+  mealExtrasCat().push({ id: 'e_' + Date.now().toString(36), name, portion, kcal, _mt: Date.now() });
+  _mealCatEditOpen = true;
+  save();
+  mealRefreshCard(_mealCardDate || new Date().toISOString().slice(0, 10));
+}
+function mealCatUpdate(id, field, value) {
+  const c = mealExtrasCat().find(x => x.id === id); if (!c) return;
+  if (field === 'kcal') c.kcal = Math.max(0, Math.min(5000, parseInt(value || '0', 10) || 0));
+  else if (field === 'name') { const v = String(value || '').trim().slice(0, 60); if (!v) return; c.name = v; }
+  else if (field === 'portion') { const v = String(value || '').trim().slice(0, 40); if (!v) return; c.portion = v; }
+  else return;
+  c._mt = Date.now();
+  // Só o dia aberto acompanha a mudança de kcal; dias passados mantêm o valor que valia quando foram marcados.
+  const date = _mealCardDate || new Date().toISOString().slice(0, 10);
+  const log = mealGetLog(date);
+  if (log && (log.extras || []).some(e => e.cat === id)) {
+    const extras = log.extras.map(e => e.cat === id ? { ...e, name: c.name, kcal: (e.qty || 0) * (c.kcal || 0) } : e);
+    mealSaveLog(date, { ...(log.items || {}) }, extras);
+  } else save();
+  mealRefreshCard(date);
+}
+function mealCatRemove(id) {
+  const c = mealExtrasCat().find(x => x.id === id); if (!c) return;
+  if (!confirm('Tirar "' + c.name + '" da lista de extras? O que você já marcou nos dias anteriores continua.')) return;
+  STATE.mealExtrasCat = mealExtrasCat().filter(x => x.id !== id);
+  _mealCatEditOpen = true;
+  save();
+  mealRefreshCard(_mealCardDate || new Date().toISOString().slice(0, 10));
 }
 
 function mealSaveLog(date, items, extras) {
@@ -3707,24 +3780,65 @@ function mealChecklistCardHTML(date) {
     </details>`;
   }).join('');
 
-  const extrasHTML = extras.map(e =>
+  const cat = mealExtrasCat();
+  const catIds = new Set(cat.map(c => c.id));
+  // extras digitados na hora (ou de itens já tirados da lista) aparecem com ✕, como antes
+  const extrasHTML = extras.filter(e => !e.cat || !catIds.has(e.cat)).map(e =>
     `<div style="display:flex;align-items:center;gap:6px;padding:3px 0">
-      <span class="text-xs" style="flex:1;color:var(--text)">➕ ${_esc(e.name)}</span>
+      <span class="text-xs" style="flex:1;color:var(--text)">➕ ${_esc(e.name)}${e.qty > 1 ? ' ×' + e.qty : ''}</span>
       <span class="text-xs" style="color:#A07040;font-weight:600">${e.kcal} kcal</span>
       <button onclick="mealRemoveExtra('${date}','${e.id}')"
         style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:.85rem;padding:0 2px">✕</button>
     </div>`
   ).join('');
-
-  const extrasSection = `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)">
-    <div class="text-xs text-muted" style="margin-bottom:6px;font-weight:600;letter-spacing:.04em">EXTRAS DO DIA</div>
-    ${extrasHTML}
-    <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
-      <input id="meal-extra-name" class="inp" placeholder="O que comeu/bebeu?" style="flex:2;min-width:120px;font-size:.75rem;padding:4px 8px;height:30px">
-      <input id="meal-extra-kcal" class="inp" type="number" placeholder="kcal" style="width:68px;font-size:.75rem;padding:4px 8px;height:30px">
-      <button onclick="mealAddExtra('${date}')" class="btn btn-sm" style="height:30px;font-size:.75rem;padding:0 10px;background:var(--accent);color:#fff;border:none;border-radius:8px">+ Add</button>
+  const stepBtn = 'width:34px;height:34px;border:1px solid var(--border);background:var(--card,transparent);color:var(--text);border-radius:8px;font-size:1.05rem;cursor:pointer;line-height:1';
+  const catRowsHTML = cat.map(c => {
+    const q = extras.find(e => e.cat === c.id)?.qty || 0;
+    return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0">
+      <div style="flex:1;min-width:0">
+        <div class="text-xs" style="font-weight:${q ? 600 : 400}">${_esc(c.name)}</div>
+        <div class="text-xs text-muted">${_esc(c.portion)} · ${c.kcal ? c.kcal + ' kcal' : '<span style="color:#B08A30">kcal? defina em ✎</span>'}</div>
+      </div>
+      <button aria-label="menos" onclick="mealExtraStep('${date}','${c.id}',-1)" style="${stepBtn};${q ? '' : 'opacity:.35'}">−</button>
+      <div style="min-width:22px;text-align:center;font-weight:600;font-size:.85rem">${q}</div>
+      <button aria-label="mais" onclick="mealExtraStep('${date}','${c.id}',1)" style="${stepBtn}">+</button>
+    </div>`;
+  }).join('');
+  const catEditHTML = `<details style="margin-top:6px" ${_mealCatEditOpen ? 'open' : ''} ontoggle="_mealCatEditOpen=this.open">
+      <summary class="text-xs text-muted" style="cursor:pointer">✎ Editar lista de extras</summary>
+      ${cat.map(c => `<div style="display:flex;gap:4px;align-items:center;margin-top:6px;flex-wrap:wrap">
+        <input class="inp" value="${_esc(c.name)}" onchange="mealCatUpdate('${c.id}','name',this.value)" style="flex:2;min-width:100px;font-size:.75rem;padding:4px 8px;height:30px">
+        <input class="inp" value="${_esc(c.portion)}" onchange="mealCatUpdate('${c.id}','portion',this.value)" style="flex:2;min-width:90px;font-size:.75rem;padding:4px 8px;height:30px">
+        <input class="inp" type="number" inputmode="numeric" value="${c.kcal || ''}" placeholder="kcal" onchange="mealCatUpdate('${c.id}','kcal',this.value)" style="width:64px;font-size:.75rem;padding:4px 8px;height:30px">
+        <button aria-label="remover" onclick="mealCatRemove('${c.id}')" style="background:none;border:none;cursor:pointer;color:var(--muted);font-size:.9rem;padding:0 4px">✕</button>
+      </div>`).join('')}
+      <div class="text-xs text-muted" style="margin-top:8px">Novo extra na lista:</div>
+      <div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap">
+        <input id="mcat-name" class="inp" placeholder="Nome" style="flex:2;min-width:100px;font-size:.75rem;padding:4px 8px;height:30px">
+        <input id="mcat-portion" class="inp" placeholder="Porção (1 fatia)" style="flex:2;min-width:90px;font-size:.75rem;padding:4px 8px;height:30px">
+        <input id="mcat-kcal" class="inp" type="number" inputmode="numeric" placeholder="kcal" style="width:64px;font-size:.75rem;padding:4px 8px;height:30px">
+        <button onclick="mealCatAdd()" class="btn btn-sm" style="height:30px;font-size:.75rem;padding:0 10px;background:var(--accent);color:#fff;border:none;border-radius:8px">+ Lista</button>
+      </div>
+      <div class="text-xs text-muted" style="margin-top:6px">As kcal dos extras são estimativas médias: ajuste para o seu produto.</div>
+    </details>`;
+  const extrasKcal = extras.reduce((s2, e) => s2 + (e.kcal || 0), 0);
+  const extrasSection = `<details class="meal-section" style="border-bottom:1px solid var(--border);padding:8px 0" open>
+    <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;user-select:none">
+      <div style="font-size:.85rem;font-weight:600;flex:1">➕ Extras</div>
+      <div class="text-xs" style="color:${extrasKcal > 0 ? '#A07040' : 'var(--muted)'};font-weight:600">${extrasKcal > 0 ? extrasKcal + ' kcal' : ''}</div>
+    </summary>
+    <div style="padding:6px 0 2px 0">
+      ${catRowsHTML || '<div class="text-xs text-muted">Sua lista de extras está vazia. Adicione abaixo em ✎ Editar lista.</div>'}
+      ${extrasHTML}
+      <div class="text-xs text-muted" style="margin:8px 0 4px">Outro extra (não está na lista):</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <input id="meal-extra-name" class="inp" placeholder="O que comeu/bebeu?" style="flex:2;min-width:120px;font-size:.75rem;padding:4px 8px;height:30px">
+        <input id="meal-extra-kcal" class="inp" type="number" placeholder="kcal" style="width:68px;font-size:.75rem;padding:4px 8px;height:30px">
+        <button onclick="mealAddExtra('${date}')" class="btn btn-sm" style="height:30px;font-size:.75rem;padding:0 10px;background:var(--accent);color:#fff;border:none;border-radius:8px">+ Add</button>
+      </div>
+      ${catEditHTML}
     </div>
-  </div>`;
+  </details>`;
 
   return `<div class="card mb-3" id="meal-checklist-card">
     <div class="flex items-center justify-between mb-2">
@@ -8648,7 +8762,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.77.0';
+const APP_VERSION = '3.78.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
