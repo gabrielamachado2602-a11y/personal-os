@@ -8963,7 +8963,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.82.0';
+const APP_VERSION = '3.82.1';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -9370,6 +9370,7 @@ async function oppRefresh(force) {
     else if (currentPage === 'dashboard') { try { renderCommandCenter(); } catch (e) {} }
     try { oppNotify(); } catch (e) {}
     try { oppBadge(); } catch (e) {}
+    try { oppBackfillTasks(); } catch (e) {}
   }
 }
 
@@ -9390,6 +9391,26 @@ function oppBadge() {
   const n = oppPending().length;
   const base = document.title.replace(/^\(\d+\)\s*/, '');
   document.title = n ? `(${n}) ${base}` : base;
+}
+
+// v3.82.0: candidaturas que já vieram do radar sem a tarefa "INSCREVER-SE" ganham a tarefa (uma vez só por candidatura)
+function oppBackfillTasks() {
+  const today0 = todayStr(); let n = 0;
+  (STATE.applications || []).forEach(a => {
+    if (!a.oppId || a.oppInscTask || a.outcome || a.stage !== 'interesse') return;
+    a.oppInscTask = true;   // marca já: se ela apagar a tarefa de propósito, não recriamos
+    if (a.deadline && _daysUntil(a.deadline) < 0) return;
+    const nm = (a.program || a.company).slice(0, 90);
+    const left = a.deadline ? _daysUntil(a.deadline) : null;
+    let due;
+    if (a.deadline) { due = left <= 5 ? _dateAdd(a.deadline, -1) : [_dateAdd(a.deadline, -3), _dateAdd(today0, 5)].sort()[0]; if (due < today0) due = today0; }
+    else due = _dateAdd(today0, 3);
+    const r = _editalCreateTasks(a, [{ key: 'inscrever', title: a.deadline ? `INSCREVER-SE: ${nm} (${a.company})` : `Cadastrar interesse: ${nm} (${a.company})`, minutes: a.deadline ? 40 : 15, due,
+      priority: left !== null && left <= 5 ? 'urgent' : 'high', notes: a.deadline ? `Último dia da inscrição: ${formatDate(a.deadline)}. Faça antes, não no último dia.` : 'Sem prazo divulgado: cadastre o interesse para ser avisada quando abrir.' }], 'Radar de oportunidades');
+    n += r.created.length;
+  });
+  if (n) { try { save(); } catch (e) {} setTimeout(() => { try { if (typeof autoReserve === 'function') autoReserve(true); } catch (e) {} }, 400); try { toast(`🎯 Criei ${n} tarefa(s) "Inscrever-se" que faltavam nas candidaturas do radar`); } catch (e) {} }
+  return n;
 }
 
 function oppDecided(id) { return (STATE.oppDecisions || []).some(d => d.id === id); }
@@ -9475,7 +9496,7 @@ function oppDecide(id, decision) {
       notes: [it.what].concat(it.details || []).concat((it.stages && it.stages.length) ? ['', 'Etapas e datas:'].concat(it.stages.map(st => '• ' + st.label + ' — ' + oppStageWhen(st))) : []).join('\n'),
       editalText: '', briefing: null, oppId: it.id,
       stages: (it.stages || []).map(st => ({ label: st.label, date: st.date, when: st.when, kind: st.kind })),
-      details: it.details || []
+      details: it.details || [], oppInscTask: true
     };
     // próxima etapa = a primeira com data exata de hoje em diante (fora a inscrição)
     const today0 = todayStr();
