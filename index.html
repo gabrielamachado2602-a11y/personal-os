@@ -8586,7 +8586,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.74.0';
+const APP_VERSION = '3.75.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -8863,6 +8863,7 @@ function renderPipeline() {
       ${a.program ? `<div class="text-xs text-muted" style="margin-top:2px">${_esc(a.program)}</div>` : ''}
       ${a.nextStep || a.nextDate ? `<div class="text-xs" style="margin-top:8px;color:${dateColor}">▸ ${_esc(a.nextStep || 'Próxima etapa')}${a.nextDate ? ` · ${formatDate(a.nextDate)} (${_whenLabel(a.nextDate)})` : ''}</div>` : ''}
       ${a.stage === 'interesse' && a.deadline ? `<div class="text-xs" style="margin-top:4px;color:${dl !== null && dl <= 5 ? 'var(--danger)' : 'var(--text3)'}">Inscrição até ${formatDate(a.deadline)}${dl !== null && dl >= 0 ? ` (${_whenLabel(a.deadline)})` : ''}</div>` : ''}
+      ${a.stages && a.stages.length ? `<div class="text-xs" style="margin-top:6px"><div style="font-weight:600;margin-bottom:2px">Etapas e datas</div>${oppStagesHTML(a.stages, true)}</div>` : ''}
       ${a.briefing && a.briefing.warnings && a.briefing.warnings.length ? `<div style="margin-top:4px">${a.briefing.warnings.map(w=>`<div style="font-size:.75rem;font-weight:600;color:var(--danger)">${w}</div>`).join('')}</div>` : ''}
       ${a.briefing && a.briefing.items && a.briefing.items.length ? (() => { const done = a.briefing.items.filter(i=>i.done).length; const total = a.briefing.items.length; return `<div class="text-xs" style="margin-top:4px;color:var(--text3)">📋 Preparação: ${done}/${total} ${done===total?'✅':''}</div>`; })() : ''}
       <div style="display:flex;gap:4px;margin-top:10px;align-items:center" onclick="event.stopPropagation()">
@@ -8948,7 +8949,14 @@ function oppSanitize(raw) {
       deadline: /^\d{4}-\d{2}-\d{2}$/.test(x.deadline || '') ? x.deadline : '',
       what: String(x.what || '').trim().slice(0, 900),
       link: /^https?:\/\//i.test(String(x.link || '')) ? String(x.link).slice(0, 400) : '',
-      source: String(x.source || '').trim().slice(0, 160)
+      source: String(x.source || '').trim().slice(0, 160),
+      details: (Array.isArray(x.details) ? x.details : []).slice(0, 10).map(d => String(d || '').trim().slice(0, 200)).filter(Boolean),
+      stages: (Array.isArray(x.stages) ? x.stages : []).slice(0, 14).map(st => ({
+        label: String((st && st.label) || '').trim().slice(0, 100),
+        date: /^\d{4}-\d{2}-\d{2}$/.test((st && st.date) || '') ? st.date : '',
+        when: String((st && st.when) || '').trim().slice(0, 70),
+        kind: st && (st.kind === 'inscricao' || st.kind === 'inicio') ? st.kind : 'etapa'
+      })).filter(st => st.label)
     });
   });
   return out;
@@ -9016,6 +9024,14 @@ function oppPending() {
     .sort((a, b) => (a.deadline || '9999-99-99').localeCompare(b.deadline || '9999-99-99'));
 }
 
+function oppStageWhen(st) { return st.when || (st.date ? formatDate(st.date) : 'data a divulgar'); }
+function oppStagesHTML(stages, markPast) {
+  return stages.map(st => {
+    const past = markPast && st.date && _daysUntil(st.date) < 0;
+    return `<div style="display:flex;gap:6px;line-height:1.5;color:${past ? 'var(--text3)' : 'var(--text2)'}"><span style="min-width:12px">${past ? '✓' : st.kind === 'inscricao' ? '📝' : st.kind === 'inicio' ? '🚀' : '▸'}</span><span>${_esc(st.label)} · <b>${_esc(oppStageWhen(st))}</b></span></div>`;
+  }).join('');
+}
+
 function oppCardHTML(it) {
   const dl = it.deadline ? _daysUntil(it.deadline) : null;
   const urgent = dl !== null && dl <= 5;
@@ -9028,6 +9044,8 @@ function oppCardHTML(it) {
     ${it.org ? `<div class="text-xs text-muted">${_esc(it.org)}</div>` : ''}
     <div class="text-xs" style="color:${urgent ? 'var(--danger)' : 'var(--text2)'};font-weight:${urgent ? 600 : 400}">${it.deadline ? 'Inscrição até ' + formatDate(it.deadline) + ' (' + _whenLabel(it.deadline) + ')' : 'Prazo ainda não divulgado'}</div>
     <div class="text-sm" style="line-height:1.5">${_esc(it.what)}</div>
+    ${it.details && it.details.length ? `<ul class="text-xs" style="margin:2px 0 0 16px;padding:0;line-height:1.5;color:var(--text2)">${it.details.map(d => `<li>${_esc(d)}</li>`).join('')}</ul>` : ''}
+    ${it.stages && it.stages.length ? `<div class="text-xs" style="margin-top:4px"><div style="font-weight:600;margin-bottom:2px">Etapas e datas</div>${oppStagesHTML(it.stages)}</div>` : ''}
     ${it.source ? `<div class="text-xs text-muted">Fonte: ${_esc(it.source)}</div>` : ''}
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       ${it.link ? `<a href="${_esc(it.link)}" target="_blank" rel="noopener noreferrer" class="text-xs" style="color:var(--accent)">Abrir a página ↗</a>` : ''}
@@ -9077,12 +9095,35 @@ function oppDecide(id, decision) {
       id: uid(), created: Date.now(), history: [{ stage: 'interesse', date: todayStr() }],
       company: it.org || it.name, program: it.name, stage: 'interesse', deadline: dl,
       nextStep: '', nextDate: '', link: it.link, goalId: goal ? goal.id : '',
-      notes: it.what, editalText: '', briefing: null, oppId: it.id
+      notes: [it.what].concat(it.details || []).concat((it.stages && it.stages.length) ? ['', 'Etapas e datas:'].concat(it.stages.map(st => '• ' + st.label + ' — ' + oppStageWhen(st))) : []).join('\n'),
+      editalText: '', briefing: null, oppId: it.id,
+      stages: (it.stages || []).map(st => ({ label: st.label, date: st.date, when: st.when, kind: st.kind })),
+      details: it.details || []
     };
+    // próxima etapa = a primeira com data exata de hoje em diante (fora a inscrição)
+    const today0 = todayStr();
+    const nxt = (it.stages || []).filter(st => st.date && st.date >= today0 && st.kind !== 'inscricao').sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (nxt) { app.nextStep = nxt.label; app.nextDate = nxt.date; }
     STATE.applications.push(app);
+    // datas importantes: compromisso de dia inteiro na Agenda para cada etapa com data exata
+    if (!STATE.events) STATE.events = [];
+    (it.stages || []).forEach((st, i) => {
+      if (!st.date || st.date < today0) return;
+      const key = it.id + '|' + i;
+      if (STATE.events.some(e => e.oppKey === key)) return;
+      STATE.events.push({ id: uid(), title: `${st.kind === 'inscricao' ? 'Último dia: inscrição' : st.label} | ${app.company}`, start: st.date, end: st.date, allDay: true,
+        location: '', notes: `${app.program || ''}${st.when ? ' · ' + st.when : ''}\nVeio do radar de oportunidades.`, recurrence: 'none', recurDays: [], recurUntil: '', exceptions: [],
+        dim: 'profissional', sub: '', attachments: [], created: Date.now(), updatedAt: Date.now(), oppKey: key, travelBefore: 0, travelAfter: 0 });
+    });
     const plan = dl
       ? _editalPlanTasks({ items: [] }, dl, app.company)
       : [{ key: 'first', title: app.company + ': abrir a página, salvar o link e anotar o prazo', minutes: 10, due: todayStr(), priority: 'medium', notes: 'Primeiro passo de 10 min. Só isso já conta.' }];
+    // tarefa de preparo 2 dias antes de cada etapa com data exata
+    (it.stages || []).forEach((st, i) => {
+      if (!st.date || st.date < today0 || st.kind !== 'etapa') return;
+      let due = _dateAdd(st.date, -2); if (due < today0) due = today0;
+      plan.push({ key: 'stg' + i, title: `${app.company}: preparar ${st.label.toLowerCase()}`.slice(0, 150), minutes: 45, due, priority: 'medium', notes: `Etapa em ${oppStageWhen(st)}.` });
+    });
     const r = _editalCreateTasks(app, plan, 'Radar de oportunidades');
     app.genAt = Date.now();
     nTasks = r.created.length;
