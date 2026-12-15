@@ -8,6 +8,24 @@
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <meta name="theme-color" content="#F5F2EC" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1C1E1B" media="(prefers-color-scheme: dark)">
+<script>
+// v3.76.0 — tema: 'auto' (segue o aparelho, padrão), 'light' ou 'dark'. Vale só neste aparelho (localStorage, fora do STATE/backup/sincronização).
+function applyTheme(mode, persist) {
+  try {
+    if (mode !== 'light' && mode !== 'dark') mode = 'auto';
+    var r = document.documentElement;
+    if (mode === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', mode);
+    if (persist) { try { if (mode === 'auto') localStorage.removeItem('personalOS_theme'); else localStorage.setItem('personalOS_theme', mode); } catch(e) {} }
+    var ms = document.querySelectorAll('meta[name="theme-color"]');
+    var c = { light: '#F5F2EC', dark: '#1C1E1B' };
+    for (var i = 0; i < ms.length; i++) {
+      var isDarkMeta = (ms[i].getAttribute('media') || '').indexOf('dark') > -1;
+      ms[i].setAttribute('content', mode === 'auto' ? (isDarkMeta ? c.dark : c.light) : c[mode]);
+    }
+  } catch(e) {}
+}
+(function(){ var m = 'auto'; try { m = localStorage.getItem('personalOS_theme') || 'auto'; } catch(e) {} applyTheme(m, false); })();
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -44,7 +62,7 @@
   --shadow-md: 0 8px 24px rgba(37,40,36,.09), 0 2px 6px rgba(37,40,36,.04);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #1B1D19;
     --surface: #232520;
     --surface2: #2C2E27;
@@ -64,6 +82,26 @@
     --shadow: 0 1px 2px rgba(0,0,0,.3);
     --shadow-md: 0 8px 24px rgba(0,0,0,.45);
   }
+}
+:root[data-theme="dark"] {
+    --bg: #1B1D19;
+    --surface: #232520;
+    --surface2: #2C2E27;
+    --border: #3A3C33;
+    --border2: #4A4C42;
+    --text: #EDE8DC;
+    --text2: #B6B0A0;
+    --text3: #857F70;
+    --accent: #C99C8F;
+    --accent-blue: #8597A9;
+    --accent-violet: #B89A83;
+    --accent-green: #9BA890;
+    --accent-amber: #BFA4B6;
+    --danger: #C6756A;
+    --warning: #D1A35F;
+    --success: #8B947E;
+    --shadow: 0 1px 2px rgba(0,0,0,.3);
+    --shadow-md: 0 8px 24px rgba(0,0,0,.45);
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 html{font-size:15px;-webkit-text-size-adjust:100%}
@@ -970,6 +1008,14 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       <div class="form-group">
         <label class="form-label">Ano de planejamento</label>
         <input class="form-input" id="settings-year" type="number" value="2027" oninput="saveSetting('year',this.value)">
+      </div>
+      <hr class="divider">
+      <div class="section-title mb-3">&#x1F319; Aparência</div>
+      <div class="text-xs text-muted mb-2">Escolha o tema do app. <strong>Automático</strong> segue o modo do aparelho. Vale só neste aparelho (o celular pode ficar num modo e o computador em outro).</div>
+      <div class="flex gap-2" style="flex-wrap:wrap" id="theme-choice">
+        <button class="btn btn-sm" id="theme-btn-auto" onclick="setThemeChoice('auto')">&#x1F4F1; Automático</button>
+        <button class="btn btn-sm" id="theme-btn-light" onclick="setThemeChoice('light')">&#x2600;&#xFE0F; Claro</button>
+        <button class="btn btn-sm" id="theme-btn-dark" onclick="setThemeChoice('dark')">&#x1F319; Escuro</button>
       </div>
       <hr class="divider">
       <div class="section-title mb-3">Dimensões da vida</div>
@@ -8586,7 +8632,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.75.0';
+const APP_VERSION = '3.76.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -17141,7 +17187,17 @@ setInterval(() => _freeWaitingBlocks(true), 30000);
 
 
 // v3.70.1 — linha da versão + botão "Procurar atualização" (voltaram: estavam dentro do código do Drive removido na v3.66.0)
+function themeCurrent() { try { return localStorage.getItem('personalOS_theme') || 'auto'; } catch(e) { return 'auto'; } }
+function themeRefreshUI() {
+  const cur = themeCurrent();
+  ['auto','light','dark'].forEach(m => {
+    const b = document.getElementById('theme-btn-' + m);
+    if (b) { b.className = 'btn btn-sm ' + (m === cur ? 'btn-primary' : 'btn-ghost'); b.setAttribute('aria-pressed', m === cur ? 'true' : 'false'); }
+  });
+}
+function setThemeChoice(mode) { applyTheme(mode, true); themeRefreshUI(); }
 function refreshAppVersionUI() {
+  try { themeRefreshUI(); } catch(e) {}
   const vl = document.getElementById('app-version-line');
   if (!vl) return;
   vl.textContent = 'Personal OS v' + APP_VERSION;
