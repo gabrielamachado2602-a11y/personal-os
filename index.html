@@ -8586,7 +8586,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.73.0';
+const APP_VERSION = '3.74.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -8982,7 +8982,29 @@ async function oppRefresh(force) {
     _oppAt = Date.now();   // também em caso de erro: evita repetir a leitura em laço
     _oppLoading = false;
     if (currentPage === 'pipeline') renderPipeline();
+    else if (currentPage === 'dashboard') { try { renderCommandCenter(); } catch (e) {} }
+    try { oppNotify(); } catch (e) {}
+    try { oppBadge(); } catch (e) {}
   }
+}
+
+// Aviso do sistema (1x por dia enquanto houver sugestão sem resposta) + contagem no título da aba
+function oppNotify() {
+  const items = oppPending();
+  if (!items.length) return;
+  const day = todayStr();
+  let last = ''; try { last = localStorage.getItem('personalOS_oppNotified') || ''; } catch (e) {}
+  if (last === day) return;
+  if (typeof notifIsEnabled !== 'function' || !notifIsEnabled()) return;
+  const near = items.filter(o => o.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline))[0];
+  const body = near ? `${near.name}: inscrição ${_whenLabel(near.deadline)}. Abra o Personal OS e responda Quero ou Não.` : 'Abra o Personal OS e responda Quero ou Não.';
+  notifSend(`✨ ${items.length} oportunidade${items.length > 1 ? 's' : ''} do radar esperando você`, body, 'opp-radar');
+  try { localStorage.setItem('personalOS_oppNotified', day); } catch (e) {}
+}
+function oppBadge() {
+  const n = oppPending().length;
+  const base = document.title.replace(/^\(\d+\)\s*/, '');
+  document.title = n ? `(${n}) ${base}` : base;
 }
 
 function oppDecided(id) { return (STATE.oppDecisions || []).some(d => d.id === id); }
@@ -9068,6 +9090,7 @@ function oppDecide(id, decision) {
   }
   STATE.oppDecisions.push(rec);
   save();
+  try { oppBadge(); } catch (e) {}
   if (rec.decision === 'quero') {
     setTimeout(() => {
       try { if (typeof autoReserve === 'function') autoReserve(true); } catch (e) {}
@@ -9883,6 +9906,18 @@ opsIntelligence = function () {
     const dl = _daysUntil(a.deadline);
     if (a.stage === 'interesse' && dl !== null && dl >= 0 && dl <= 5) extra.push({ sev: 'warn', icon: '📝', title: `Inscrição ${a.company} fecha ${_whenLabel(a.deadline)}`, detail: a.program || 'Você marcou interesse e ainda não se inscreveu.', action: "navigate('pipeline')" });
   });
+  // v3.74.0: oportunidades do radar esperando resposta
+  try {
+    const op = oppPending();
+    if (op.length) {
+      const near = op.filter(o => o.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline))[0];
+      const nd = near ? _daysUntil(near.deadline) : null;
+      const urgent = nd !== null && nd <= 5;
+      extra.push({ sev: urgent ? 'critical' : 'warn', icon: '✨', title: `${op.length} oportunidade${op.length > 1 ? 's' : ''} do radar esperando o seu "Quero" ou "Não"`,
+        detail: near ? `Mais perto de fechar: ${near.name} (${near.org || 'inscrição'}), ${_whenLabel(near.deadline)}.` : 'Sem prazo divulgado nas que estão na fila.',
+        action: "navigate('pipeline')", quickBtn: { label: 'Responder', fn: "navigate('pipeline')" } });
+    }
+  } catch (e) {}
   const reading = (STATE.books || []).filter(b => b.status === 'lendo');
   const stale = reading.filter(b => b.started && _daysUntil(b.started) <= -30);
   if (stale.length) extra.push({ sev: 'info', icon: '📖', title: `"${stale[0].title}" está em leitura há mais de 30 dias`, detail: 'Termine, pause ou troque — livro parado trava a meta de leitura.', action: "navigate('books')" });
