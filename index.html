@@ -1185,8 +1185,16 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
     </div>
     <div class="form-row">
       <div class="form-group">
-        <label class="form-label">Esforço estimado (horas)</label>
-        <input class="form-input" type="number" id="task-effort" min="0" step="0.5" placeholder="0.5">
+        <label class="form-label">Tempo estimado</label>
+        <div id="task-effort-quick" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          <button type="button" class="btn btn-ghost btn-sm" data-min="15" onclick="taskEffortPick(15)">15 min</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-min="30" onclick="taskEffortPick(30)">30 min</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-min="45" onclick="taskEffortPick(45)">45 min</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-min="60" onclick="taskEffortPick(60)">1h</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-min="120" onclick="taskEffortPick(120)">2h</button>
+        </div>
+        <input class="form-input" type="number" id="task-effort-min" min="0" step="5" inputmode="numeric" placeholder="ou digite os minutos" oninput="taskEffortTyped()">
+        <input type="hidden" id="task-effort">
       </div>
       <div class="form-group">
         <label class="form-label">Status</label>
@@ -1900,7 +1908,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
         <option value="realizado">Realizado — já foi pago/recebido</option>
         <option value="previsto">Previsto — ainda não aconteceu</option>
       </select>
-      <div class="text-xs text-muted mt-2" id="txn-status-hint" style="display:none">Gastos previstos entram no comprometimento futuro e não descontam do saldo realizado até você confirmar.</div>
+      <div class="text-xs text-muted mt-2" id="txn-status-hint" style="display:none" data-exp="Gastos previstos entram no comprometimento futuro e não descontam do saldo realizado até você confirmar." data-inc="Receitas previstas só entram no saldo realizado quando você confirmar.">Gastos previstos entram no comprometimento futuro e não descontam do saldo realizado até você confirmar.</div>
     </div>
     <div class="form-row">
       <div class="form-group">
@@ -1915,7 +1923,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
     <div class="form-row">
       <div class="form-group">
         <label class="form-label">Tipo</label>
-        <select class="form-select" id="txn-type">
+        <select class="form-select" id="txn-type" onchange="onTxnTypeChange()">
           <option value="expense">Despesa</option>
           <option value="income">Receita</option>
         </select>
@@ -1939,7 +1947,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       </div>
     </div>
     <div class="form-row">
-      <div class="form-group">
+      <div class="form-group" id="txn-recurrence-wrap">
         <label class="form-label">Recorrência</label>
         <select class="form-select" id="txn-recurrence" onchange="onTxnRecurrenceChange()">
           <option value="none">Sem recorrência</option>
@@ -1949,7 +1957,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
           <option value="installment">Parcelado (Nx)</option>
         </select>
       </div>
-      <div class="form-group">
+      <div class="form-group" id="txn-method-wrap">
         <label class="form-label">Método de pagamento</label>
         <select class="form-select" id="txn-method">
           <option value="">—</option>
@@ -1968,19 +1976,19 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       <div class="text-xs text-muted mt-2">O valor informado é o de <strong>cada parcela</strong>. O sistema gera uma previsão por mês, a partir da data informada.</div>
     </div>
     <div class="form-group">
-      <label class="form-label">Conta / Banco</label>
+      <label class="form-label" id="txn-account-label">Conta / Banco</label>
       <input class="form-input" id="txn-account" list="bank-list" placeholder="Ex: Nubank, Inter, VR/VA...">
       <datalist id="bank-list">
         <option value="Conta corrente"><option value="Nubank"><option value="Inter"><option value="Itaú"><option value="Bradesco"><option value="Caixa"><option value="C6"><option value="Dinheiro"><option value="VR/VA (Benefícios)">
       </datalist>
-      <div class="text-xs text-muted mt-2">Pagamentos por Benefícios (VR/VA) entram num saldo separado, sem descontar do saldo geral.</div>
+      <div class="text-xs text-muted mt-2" id="txn-account-hint">Pagamentos por Benefícios (VR/VA) entram num saldo separado, sem descontar do saldo geral.</div>
     </div>
     <div class="form-group" id="txn-fromgoal-wrap">
       <label class="form-label">Pago com dinheiro já guardado? <span class="text-muted" style="font-size:.75rem">(opcional)</span></label>
       <select class="form-select" id="txn-fromgoal"><option value="">Não — sai do dinheiro do mês</option></select>
       <div class="text-xs text-muted mt-2">Escolha a meta/envelope de onde o dinheiro sai: o valor não pesa no mês (nem na Projeção) e, quando o gasto for confirmado, sai do "guardado" da meta.</div>
     </div>
-    <div class="form-group">
+    <div class="form-group" id="txn-goal-wrap">
       <label class="form-label">Meta relacionada <span class="text-muted" style="font-size:.75rem">(opcional)</span></label>
       <select class="form-select" id="txn-goal"><option value="">Nenhuma</option></select>
     </div>
@@ -2593,11 +2601,25 @@ function applyCustomCategories() {
     CAT_COLORS[c.id] = c.color || '#A7A18F';
   });
 }
+// Categorias por tipo (v3.71.0): receita só vê as de entrada; despesa não vê Salário/Freelance.
+// Categorias personalizadas aparecem nos dois. A categoria já gravada num lançamento nunca some do select.
+const TXN_BUILTIN_CATS = ['alimentacao','moradia','transporte','saude','educacao','lazer','vestuario','assinaturas','investimento','salario','freelance','outros'];
+const TXN_INCOME_CATS = ['salario','freelance','investimento','outros'];
+const TXN_EXPENSE_HIDDEN = ['salario','freelance'];
+function txnCatAllowed(k, type) {
+  if (!TXN_BUILTIN_CATS.includes(k)) return true;
+  return type === 'income' ? TXN_INCOME_CATS.includes(k) : !TXN_EXPENSE_HIDDEN.includes(k);
+}
 function populateCategorySelect(selected) {
   const sel = document.getElementById('txn-category');
   if (!sel) return;
-  sel.innerHTML = Object.keys(CAT_LABELS).map(k =>
-    `<option value="${k}" ${selected===k?'selected':''}>${CAT_LABELS[k]}</option>`).join('');
+  const typeEl = document.getElementById('txn-type');
+  const type = typeEl ? typeEl.value : 'expense';
+  const keys = Object.keys(CAT_LABELS).filter(k => txnCatAllowed(k, type) || k === selected);
+  sel.innerHTML = keys.map(k => {
+    const label = (type === 'income' && k === 'investimento') ? 'Investimento / rendimento' : CAT_LABELS[k];
+    return `<option value="${k}" ${selected===k?'selected':''}>${label}</option>`;
+  }).join('');
 }
 
 // Cópia leve do estado (sem os blobs de anexo) — cabe no localStorage e serve de reserva persistente
@@ -4036,7 +4058,7 @@ function prioritiesCardHTML() {
             <div class="item-title">${idx+1}. ${it.task.title}</div>
             <div class="item-meta">
               ${it.reasons.slice(0,3).map(r=>`<span class="chip" style="font-size:.68rem">${r}</span>`).join('')}
-              <span class="text-xs text-muted">~${it.effort}h</span>
+              <span class="text-xs text-muted">~${fmtEffort(it.effort)}</span>
             </div>
           </div>
         </div>`).join('')}
@@ -5109,7 +5131,7 @@ function renderTasks() {
           ${proj ? `<span class="text-xs text-muted">↳ ${proj.title}</span>` : ''}
           ${t.dim ? `<span class="dim-dot" style="background:${getDimColor(t.dim)}"></span>` : ''}
           ${t.sub ? `<span class="text-xs text-muted">${getSubName(t.dim,t.sub)}</span>` : ''}
-          ${t.effort ? `<span class="text-xs text-muted">${t.effort}h</span>` : ''}
+          ${t.effort ? `<span class="text-xs text-muted">${fmtEffort(t.effort)}</span>` : ''}
           ${t.goalId && goalRefName(t.goalId) ? `<span class="chip" title="Alinhada à meta">🎯 ${goalRefName(t.goalId).slice(0,24)}</span>` : ''}
           ${t.estimatedCost ? `<span class="chip">~${fmtBRL(t.estimatedCost)}</span>` : ''}
           ${t.attachments?.length ? `<span class="text-xs text-muted">📎${t.attachments.length}</span>` : ''}
@@ -5131,6 +5153,41 @@ function filterTasks(filter, btn) {
   renderTasks();
 }
 
+// ── v3.71.0 — Tempo da tarefa em minutos ──
+// O dado continua guardado em HORAS no campo `effort` (nada foi migrado nem mudou de valor);
+// só a tela passou a falar em minutos. 0,5 h = 30 min; 1,5 h = 1h30.
+function fmtEffort(h) {
+  const n = parseFloat(h); if (!(n > 0)) return '';
+  const m = Math.round(n * 60);
+  if (m < 60) return m + ' min';
+  const hh = Math.floor(m / 60), mm = m % 60;
+  return mm ? `${hh}h${String(mm).padStart(2, '0')}` : `${hh}h`;
+}
+function setTaskEffortUI(h) {
+  const n = parseFloat(h);
+  const hid = document.getElementById('task-effort'), min = document.getElementById('task-effort-min');
+  if (!hid || !min) return;
+  hid.value = n > 0 ? String(n) : '';
+  min.value = n > 0 ? String(Math.round(n * 60)) : '';
+  _taskEffortMark();
+}
+function _taskEffortMark() {
+  const cur = parseInt((document.getElementById('task-effort-min') || {}).value, 10) || 0;
+  document.querySelectorAll('#task-effort-quick button').forEach(b => {
+    const on = +b.dataset.min === cur;
+    b.classList.toggle('btn-primary', on); b.classList.toggle('btn-ghost', !on);
+  });
+}
+function taskEffortPick(m) {
+  const cur = parseInt(document.getElementById('task-effort-min').value, 10) || 0;
+  // tocar de novo no botão já ativo limpa a estimativa
+  setTaskEffortUI(cur === m ? '' : m / 60);
+}
+function taskEffortTyped() {
+  const m = parseFloat(document.getElementById('task-effort-min').value);
+  document.getElementById('task-effort').value = m > 0 ? String(Math.round(m / 60 * 10000) / 10000) : '';
+  _taskEffortMark();
+}
 function openTaskModal(editId, preDim, preSub) {
   if (editId) { editTask(editId); return; }
   document.getElementById('task-edit-id').value = '';
@@ -5140,7 +5197,7 @@ function openTaskModal(editId, preDim, preSub) {
   document.getElementById('task-due').value = '';
   document.getElementById('task-priority').value = 'medium';
   document.getElementById('task-status').value = 'not_started';
-  document.getElementById('task-effort').value = '';
+  setTaskEffortUI('');
   document.getElementById('task-cost').value = '';
   populateDimSelect('task-dim', preDim||'');
   populateSubSelect('task-sub', 'task-dim', preSub||'');
@@ -5160,7 +5217,7 @@ function editTask(id) {
   document.getElementById('task-due').value = t.due || '';
   document.getElementById('task-priority').value = t.priority || 'medium';
   document.getElementById('task-status').value = t.status || 'not_started';
-  document.getElementById('task-effort').value = t.effort || '';
+  setTaskEffortUI(t.effort || '');
   document.getElementById('task-cost').value = t.estimatedCost || '';
   populateDimSelect('task-dim', t.dim);
   populateSubSelect('task-sub', 'task-dim', t.sub);
@@ -5302,7 +5359,7 @@ function openTaskModalForGoal(goalId) {
   document.getElementById('task-due').value = '';
   document.getElementById('task-priority').value = 'medium';
   document.getElementById('task-status').value = 'not_started';
-  document.getElementById('task-effort').value = '';
+  setTaskEffortUI('');
   document.getElementById('task-cost').value = '';
   populateDimSelect('task-dim', g ? g.dim : '');
   populateSubSelect('task-sub', 'task-dim', '');
@@ -8084,9 +8141,38 @@ function fmtBRL(val) {
   return 'R$ ' + Number(val||0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 });
 }
 
+// Mostra só os campos que fazem sentido para o tipo (receita esconde pagamento/meta). Não apaga dados gravados.
+function _txnApplyTypeUI() {
+  const inc = document.getElementById('txn-type').value === 'income';
+  const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
+  show('txn-method-wrap', !inc);
+  show('txn-fromgoal-wrap', !inc);
+  show('txn-goal-wrap', !inc);
+  const rec = document.getElementById('txn-recurrence-wrap'); if (rec) rec.style.gridColumn = inc ? '1 / -1' : '';
+  const lab = document.getElementById('txn-account-label'); if (lab) lab.textContent = inc ? 'Conta onde entrou' : 'Conta / Banco';
+  const hint = document.getElementById('txn-account-hint');
+  if (hint) hint.style.display = inc ? 'none' : '';
+  const acc = document.getElementById('txn-account'); if (acc) acc.placeholder = inc ? 'Ex: Nubank, Inter, Conta corrente...' : 'Ex: Nubank, Inter, VR/VA...';
+  const o = (v, t) => { const el = document.querySelector('#txn-status option[value="' + v + '"]'); if (el) el.textContent = t; };
+  o('realizado', inc ? 'Realizado — já foi recebido' : 'Realizado — já foi pago/recebido');
+  o('previsto', inc ? 'Previsto — ainda não foi recebido' : 'Previsto — ainda não aconteceu');
+  const ah = document.getElementById('txn-amount-label'); if (ah) ah.textContent = 'Valor (R$) *';
+}
+// Troca manual de Despesa/Receita: refaz as categorias e, se a atual não existe no novo tipo, volta ao padrão do tipo
+function onTxnTypeChange() {
+  const type = document.getElementById('txn-type').value;
+  const cur = document.getElementById('txn-category').value;
+  const keep = txnCatAllowed(cur, type) ? cur : (type === 'income' ? 'salario' : 'alimentacao');
+  populateCategorySelect(keep);
+  _txnApplyTypeUI();
+  onTxnStatusChange();
+}
 function onTxnStatusChange() {
   const st = document.getElementById('txn-status').value;
   const prev = st === 'previsto';
+  const _inc = document.getElementById('txn-type').value === 'income';
+  const _h = document.getElementById('txn-status-hint');
+  _h.textContent = _inc ? _h.dataset.inc : _h.dataset.exp;
   document.getElementById('txn-status-hint').style.display = prev ? 'block' : 'none';
   document.getElementById('txn-date-label').textContent = prev ? 'Data prevista *' : 'Data *';
 }
@@ -8192,6 +8278,7 @@ function openTransactionModal(forcedType) {
   document.getElementById('txn-notes').value = '';
   document.getElementById('txn-attachments-data').value = '[]';
   renderAttachmentPreview('txn-attachments-preview', [], 'txn');
+  _txnApplyTypeUI();
   onTxnStatusChange();
   onTxnRecurrenceChange();
   openModal('modal-transaction');
@@ -8216,6 +8303,7 @@ function editTransaction(id) {
   document.getElementById('txn-notes').value = t.notes || '';
   document.getElementById('txn-attachments-data').value = JSON.stringify(t.attachments||[]);
   renderAttachmentPreview('txn-attachments-preview', t.attachments||[], 'txn');
+  _txnApplyTypeUI();
   onTxnStatusChange();
   onTxnRecurrenceChange();
   openModal('modal-transaction');
@@ -8255,6 +8343,13 @@ function saveTransaction() {
     attachments: JSON.parse(document.getElementById('txn-attachments-data').value||'[]'),
     updatedAt: Date.now(),
   };
+  // Receita: método/meta ficam escondidos. Editando, mantém o que já estava gravado; criando, fica vazio.
+  if (base.type === 'income') {
+    const prevT = editId ? STATE.transactions.find(t => t.id === editId) : null;
+    base.method = prevT && prevT.type === 'income' ? (prevT.method || '') : '';
+    base.goalId = prevT && prevT.type === 'income' ? (prevT.goalId || '') : '';
+    base.fromGoalId = '';
+  }
   // Parcelamento: materializa N previsões mensais (apenas em criação)
   if (recurrence === 'installment' && !editId) {
     const n = Math.max(2, Math.min(60, parseInt(document.getElementById('txn-installments').value) || 2));
@@ -8623,7 +8718,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.70.1';
+const APP_VERSION = '3.71.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
