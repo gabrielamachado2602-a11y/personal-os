@@ -3940,7 +3940,7 @@ function renderPage(page, subId) {
     case 'financial': renderFinancial(); break;
     case 'social': renderSocial(); break;
     case 'tempo': renderTempo(); break;
-    case 'settings': renderSettings(); setTimeout(() => { refreshNotifSettingsUI(); try { refreshGhSettingsUI(); pwaRefreshUI(); } catch(e) {} }, 50); break;
+    case 'settings': renderSettings(); setTimeout(() => { refreshNotifSettingsUI(); try { refreshAppVersionUI(); refreshGhSettingsUI(); pwaRefreshUI(); } catch(e) {} }, 50); break;
     case 'performance': renderPerformance(); break;
     case 'pipeline': renderPipeline(); break;
     case 'books': renderBooks(); break;
@@ -8623,7 +8623,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.70.0';
+const APP_VERSION = '3.70.1';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -16786,6 +16786,15 @@ saveTask = function () { const r = _origSaveTaskW.apply(this, arguments); if (_f
 setTimeout(() => _freeWaitingBlocks(false), 1200);
 setInterval(() => _freeWaitingBlocks(true), 30000);
 
+
+// v3.70.1 — linha da versão + botão "Procurar atualização" (voltaram: estavam dentro do código do Drive removido na v3.66.0)
+function refreshAppVersionUI() {
+  const vl = document.getElementById('app-version-line');
+  if (!vl) return;
+  vl.textContent = 'Personal OS v' + APP_VERSION;
+  if (!document.getElementById('btn-check-update')) vl.insertAdjacentHTML('afterend', ' <button id="btn-check-update" class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="checkForUpdate()">Procurar atualização</button>');
+}
+window.addEventListener('load', () => { try { refreshAppVersionUI(); } catch(e) {} });
 
 // v3.39.9 — "Procurar atualização": busca a versão publicada e troca na hora (não apaga dados)
 async function checkForUpdate() {
