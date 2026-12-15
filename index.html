@@ -968,7 +968,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
     <div class="card" style="max-width:480px">
       <div class="form-group">
         <label class="form-label">Seu nome</label>
-        <input class="form-input" id="settings-name" value="" oninput="saveSetting('name',this.value)">
+        <input class="form-input" id="settings-name" value="" placeholder="Seu nome" oninput="saveSetting('name',this.value)">
       </div>
       <div class="form-group">
         <label class="form-label">Ano de planejamento</label>
@@ -2694,7 +2694,7 @@ function mergeStateFrom(remote) {
 function pickNewerSettings(rs) {
   // Nome/ano vêm do repositório se este aparelho ainda estiver com o padrão
   const out = {};
-  if (rs.name && (!STATE.settings.name || STATE.settings.name === 'Usuária')) out.name = rs.name;
+  if (rs.name && !STATE.settings.name) out.name = rs.name;
   return out;
 }
 
@@ -4199,7 +4199,7 @@ function renderDashboard() {
   container.innerHTML = `
     <div class="mb-3 flex items-center justify-between">
       <div>
-        <div style="font-size:1.3rem;font-weight:700">Olá, ${STATE.settings.name?.split(' ')[0] || 'Gabriela'} 👋</div>
+        <div style="font-size:1.3rem;font-weight:700">Olá, ${STATE.settings.name?.split(' ')[0] || 'você'} 👋</div>
         <div class="text-sm text-muted mt-1">${formatDateFull(now)}</div>
       </div>
       <button class="btn btn-ghost btn-sm" onclick="openPerformanceModal()" title="Registrar entrega na Caderneta de Performance" style="font-size:.8rem;opacity:.8">◈ + Entrega</button>
@@ -8537,7 +8537,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.68.0';
+const APP_VERSION = '3.69.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -17035,8 +17035,8 @@ function cmpCopiar() {
 }
 
 // Bloco do chat. Formato:
-// {"personalOS":"compras-v1","itens":[{"nome":"Quark","grupo":"mensal","loja":"Mercado","cat":"alimento","dur":21,"qtdPadrao":12,"sobrescrever":false}],
-//  "notas":[{"ref":"mercado-mes","data":"AAAA-MM-DD","loja":"Mercado","total":100.00,"itens":[{"nome":"Quark","qtd":12,"preco":3.29,"desc":9.48,"marca":"Marca"}]}]}
+// {"personalOS":"compras-v1","itens":[{"nome":"Iogurte","grupo":"mensal","loja":"Mercado A","cat":"alimento","dur":21,"qtdPadrao":12,"sobrescrever":false}],
+//  "notas":[{"ref":"mercadoA-mes","data":"AAAA-MM-DD","loja":"Mercado A","total":100.00,"itens":[{"nome":"Iogurte","qtd":12,"preco":3.00,"desc":1.00,"marca":"Marca X"}]}]}
 // "marca" (opcional) evita comparar preço entre marcas diferentes; "noPreco":true no item desliga o insight de preço (ex.: mistura de produtos).
 // "ref" é opcional: importar de novo uma nota com a mesma ref atualiza a nota (inclusive a data) em vez de duplicar.
 function cmpImportar() {
@@ -17106,7 +17106,7 @@ renderSubAreaPage = function (subId) {
 
       <div>
         <label class="form-label">O que você fez? <span style="color:var(--danger)">*</span></label>
-        <textarea id="perf-what" rows="2" class="form-input" placeholder="Ex: Conduzi reunião de alinhamento com time de TI sobre migração de sistema..." style="resize:vertical"></textarea>
+        <textarea id="perf-what" rows="2" class="form-input" placeholder="Ex: Conduzi reunião de alinhamento com o time sobre a migração de um sistema..." style="resize:vertical"></textarea>
       </div>
 
       <div>
@@ -17117,7 +17117,7 @@ renderSubAreaPage = function (subId) {
       <div class="grid grid-2" style="gap:12px">
         <div>
           <label class="form-label">Contexto / Projeto</label>
-          <input type="text" id="perf-context" class="form-input" placeholder="Ex: Projeto importante">
+          <input type="text" id="perf-context" class="form-input" placeholder="Ex: Migração de sistema">
         </div>
         <div>
           <label class="form-label">Data</label>
@@ -17172,7 +17172,7 @@ renderSubAreaPage = function (subId) {
 
       <div>
         <label class="form-label">Tags adicionais <span class="text-xs text-muted">(separe por vírgula)</span></label>
-        <input type="text" id="perf-tags" class="form-input" placeholder="Ex: cliente, projeto, reunião">
+        <input type="text" id="perf-tags" class="form-input" placeholder="Ex: projeto, cliente externo">
       </div>
     </div>
     <div class="modal-footer">
