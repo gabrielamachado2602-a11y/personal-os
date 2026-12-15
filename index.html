@@ -1201,7 +1201,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       </div>
     </div>
     <div class="form-group">
-      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 2MB por arquivo)</span></label>
+      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 10 MB por arquivo)</span></label>
       <div id="task-attachments-preview" class="flex gap-2" style="flex-wrap:wrap;margin-bottom:6px"></div>
       <label class="btn btn-ghost btn-sm" style="cursor:pointer">
         + Anexar arquivo
@@ -1327,7 +1327,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       <textarea class="form-textarea" id="event-notes" rows="2"></textarea>
     </div>
     <div class="form-group">
-      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 2MB por arquivo)</span></label>
+      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 10 MB por arquivo)</span></label>
       <div id="event-attachments-preview" class="flex gap-2" style="flex-wrap:wrap;margin-bottom:6px"></div>
       <label class="btn btn-ghost btn-sm" style="cursor:pointer">
         + Anexar arquivo
@@ -1490,7 +1490,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       <textarea class="form-textarea" id="goal-tasks" rows="3" placeholder="Ex:&#10;Definir cronograma&#10;Fazer pesquisa inicial&#10;Primeira entrega"></textarea>
     </div>
     <div class="form-group">
-      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 2MB por arquivo)</span></label>
+      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 10 MB por arquivo)</span></label>
       <div id="goal-attachments-preview" class="flex gap-2" style="flex-wrap:wrap;margin-bottom:6px"></div>
       <label class="btn btn-ghost btn-sm" style="cursor:pointer">
         + Anexar arquivo
@@ -1989,7 +1989,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       <textarea class="form-textarea" id="txn-notes" rows="2"></textarea>
     </div>
     <div class="form-group">
-      <label class="form-label">Comprovantes <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 2MB por arquivo)</span></label>
+      <label class="form-label">Comprovantes <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 10 MB por arquivo)</span></label>
       <div id="txn-attachments-preview" class="flex gap-2" style="flex-wrap:wrap;margin-bottom:6px"></div>
       <label class="btn btn-ghost btn-sm" style="cursor:pointer">
         + Anexar comprovante
@@ -2170,7 +2170,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       </div>
     </div>
     <div class="form-group">
-      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 2MB por arquivo)</span></label>
+      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(PDF, imagem, até 10 MB por arquivo)</span></label>
       <div id="post-attachments-preview" class="flex gap-2" style="flex-wrap:wrap;margin-bottom:6px"></div>
       <label class="btn btn-ghost btn-sm" style="cursor:pointer">
         + Anexar arquivo
@@ -2606,7 +2606,7 @@ function stripAttachments(state) {
   for (const k of ['goals','tasks','events','transactions','projects']) {
     if (Array.isArray(state[k])) {
       clone[k] = state[k].map(it => (it && it.attachments && it.attachments.length)
-        ? { ...it, attachments: it.attachments.map(a => ({ id:a.id, name:a.name, type:a.type, size:a.size, addedAt:a.addedAt })) }
+        ? { ...it, attachments: it.attachments.map(a => ({ id:a.id, name:a.name, type:a.type, size:a.size, addedAt:a.addedAt, ghPath:a.ghPath, ghPending:a.ghPending, driveId:a.driveId, webViewLink:a.webViewLink })) }
         : it);
     }
   }
@@ -2816,6 +2816,7 @@ async function _ghPullInner() {
 
 async function _ghPushInner() {
   if (!_ghHasPulled) await _ghPullInner(); // regra 1
+  try { await attSyncUp(); } catch(e) { console.warn('Anexos:', e.message); } // v3.68.0: anexos sobem antes do JSON que os referencia
   for (let attempt = 0; attempt < 4; attempt++) {
     const meta = await ghFindFile();
     if (meta && meta.sha !== _ghKnownSha) await _ghPullInner(); // outro aparelho salvou depois da nossa leitura
@@ -2941,7 +2942,109 @@ async function ghRenderDiag() {
                       : `<br><strong>Último envio:</strong> <span style="color:var(--danger)">❌ ${_ghLastPush.err}</span>`)
     : '<br><strong>Último envio:</strong> nenhum nesta sessão';
   const pend = ghIsDirty() ? '<br><strong>Pendente:</strong> há alterações aguardando envio' : '';
-  el.innerHTML = local + last + pend;
+  const ac = attCounts();
+  const anx = ac.total ? `<br><strong>Anexos:</strong> ${ac.onGh} no GitHub${ac.pending ? ` · <span style="color:var(--danger)">${ac.pending} aguardando envio</span>` : ''}${_attLastErr ? ` <span class="text-xs text-muted">(${_attLastErr})</span>` : ''}` : '';
+  el.innerHTML = local + last + pend + anx;
+}
+
+
+// ═══════════ v3.68.0 — Anexos como arquivos no repositório privado de dados ═══════════
+// Cada anexo novo (até 10 MB) fica no IndexedDB deste aparelho (chave 'att:<id>') e sobe para a pasta anexos/ do repositório
+// privado de dados; no STATE fica só a referência (ghPath). Anexos antigos em base64 (campo data) são migrados sozinhos na
+// sincronização: só perdem o base64 depois que o arquivo subiu e o tamanho conferiu no GitHub.
+const ATT_MAX = 10 * 1024 * 1024;
+const ATT_DIR = 'anexos/';
+let _attLastErr = null;
+function attKey(id) { return 'att:' + id; }
+function attSafePath(a) {
+  const base = String(a.name || 'arquivo').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+/, '').slice(-80) || 'arquivo';
+  return ATT_DIR + String(a.id).replace(/[^A-Za-z0-9_-]/g, '') + '-' + base;
+}
+function _attEnc(path) { return path.split('/').map(encodeURIComponent).join('/'); }
+function _attIsB64(a) { return typeof a.data === 'string' && a.data.indexOf('data:') === 0; }
+// Todas as referências de anexo vivas no STATE (tarefas, metas, compromissos, lançamentos, Inbox, registros, posts…)
+function attAllRefs() {
+  const out = [];
+  for (const k of Object.keys(STATE)) {
+    const arr = STATE[k];
+    if (!Array.isArray(arr)) continue;
+    for (const it of arr) if (it && Array.isArray(it.attachments)) for (const a of it.attachments) if (a && a.id) out.push(a);
+  }
+  return out;
+}
+function attCounts() {
+  const refs = attAllRefs();
+  return { total: refs.length, onGh: refs.filter(a => a.ghPath).length,
+    pending: refs.filter(a => !a.ghPath && !a.driveId && !a.webViewLink && (a.ghPending || _attIsB64(a))).length };
+}
+function attBlobToB64(blob) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => { const s = String(fr.result); resolve(s.slice(s.indexOf(',') + 1)); };
+    fr.onerror = () => reject(fr.error || new Error('Não consegui ler o arquivo'));
+    fr.readAsDataURL(blob);
+  });
+}
+// Sobe um arquivo para anexos/ e confere o tamanho que o GitHub guardou. Devolve o caminho.
+async function attUpload(a, blob) {
+  const path = a.ghPath || attSafePath(a);
+  const enc = _attEnc(path);
+  const body = { message: 'anexo ' + a.id, content: await attBlobToB64(blob) };
+  const r = await ghApi('/contents/' + enc, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 422 || r.status === 409) {
+    // já existe (envio anterior que não chegou a ser registrado): vale se o tamanho confere
+    const m = await ghApi('/contents/' + enc);
+    if (m.ok) { const j = await m.json(); if (j && j.size === blob.size) return path; }
+    throw new Error('O GitHub recusou "' + a.name + '" (' + r.status + ')');
+  }
+  if (r.status === 404) throw new Error('O GitHub recusou o envio de anexos: confira se o token tem Contents: Read and write no repositório ' + GH_REPO + '.');
+  if (!r.ok) throw new Error('Falha ao enviar "' + a.name + '" (' + r.status + ')');
+  const d = await r.json().catch(() => ({}));
+  if (d.content && d.content.size != null && d.content.size !== blob.size) throw new Error('O tamanho de "' + a.name + '" não confere no GitHub');
+  return path;
+}
+// Chamada pela sincronização (antes de enviar o JSON): sobe anexos novos e migra os base64 antigos
+async function attSyncUp() {
+  if (!ghIsConnected()) return;
+  const todo = attAllRefs().filter(a => !a.ghPath && !a.driveId && !a.webViewLink && (a.ghPending || _attIsB64(a)));
+  if (!todo.length) { _attLastErr = null; return; }
+  await ghEnsureRepoOk();
+  _attLastErr = null;
+  let sent = 0, failed = 0;
+  for (const a of todo) {
+    try {
+      let blob = null;
+      try { blob = await idbGet(attKey(a.id)); } catch(e) {}
+      if (!blob && _attIsB64(a)) {
+        const b = await (await fetch(a.data)).blob();
+        await idbSet(attKey(a.id), b);
+        blob = await idbGet(attKey(a.id));
+        if (!blob) throw new Error('não consegui guardar a cópia local de "' + a.name + '"');
+      }
+      if (!blob) continue;                       // o arquivo está em outro aparelho; este não tem como enviar
+      if (blob.size > ATT_MAX) { failed++; _attLastErr = '"' + a.name + '" passa de 10 MB'; continue; }
+      a.ghPath = await attUpload(a, blob);
+      delete a.ghPending; delete a.data;        // só depois de subir e conferir
+      sent++;
+    } catch(e) { failed++; _attLastErr = e.message; console.warn('Anexo:', e.message); }
+  }
+  if (sent) { saveLocal(); try { toast('📎 ' + sent + ' anexo(s) enviado(s) ao GitHub'); } catch(e) {} }
+  if (failed) { try { toast('⚠ ' + failed + ' anexo(s) não foram enviados; tento de novo na próxima sincronização', true); } catch(e) {} }
+}
+// Devolve o arquivo (Blob): do aparelho, ou baixando do GitHub (e guardando aqui para abrir offline depois)
+async function attGetBlob(a) {
+  let b = null;
+  try { b = await idbGet(attKey(a.id)); } catch(e) {}
+  if (b) return b;
+  if (a.ghPath && ghIsConnected()) {
+    await ghEnsureRepoOk();
+    const r = await ghApi('/contents/' + _attEnc(a.ghPath), { headers: { Accept: 'application/vnd.github.raw+json' } });
+    if (!r.ok) throw new Error('Não foi possível baixar o anexo (' + r.status + ')');
+    b = new Blob([await r.arrayBuffer()], { type: a.type || 'application/octet-stream' });
+    try { await idbSet(attKey(a.id), b); } catch(e) {}
+    return b;
+  }
+  return null;
 }
 
 // ── Instalação como aplicativo (PWA) ──
@@ -4556,29 +4659,27 @@ function addInboxItem() {
   }
 }
 
-function addInboxAttachment(event) {
+async function addInboxAttachment(event) {
   const files = Array.from(event.target.files || []);
   if (!files.length) return;
-  const MAX = 2 * 1024 * 1024;
-  const atts = []; let pending = files.length; const errors = [];
-  files.forEach(f => {
-    if (f.size > MAX) { errors.push(`${f.name} excede 2MB`); pending--; if (!pending) finish(); return; }
-    const r = new FileReader();
-    r.onload = e => { atts.push({ id:uid(), name:f.name, type:f.type, size:f.size, data:e.target.result, addedAt:new Date().toISOString() }); pending--; if (!pending) finish(); };
-    r.readAsDataURL(f);
-  });
-  function finish() {
-    if (errors.length) toast(errors.join('; '), true);
-    if (!atts.length) { if (event.target) event.target.value=''; return; }
-    const txt = document.getElementById('inbox-input').value.trim() || `Anexo: ${atts[0].name}`;
-    STATE.inbox.unshift({ id:uid(), text:txt, status:'pending', type:'note', dim:'', sub:'', attachments:atts, created:Date.now() });
-    save();
-    document.getElementById('inbox-input').value = '';
-    if (event.target) event.target.value = '';
-    clearSuggestionBox();
-    renderInbox(); updateInboxBadge();
-    toast('Anexo capturado');
+  const atts = []; const errors = [];
+  for (const f of files) {
+    if (f.size > ATT_MAX) { errors.push(`${f.name} excede 10 MB`); continue; }
+    const id = uid();
+    try { await idbSet(attKey(id), f); }
+    catch(e) { errors.push(`${f.name}: não consegui guardar neste aparelho`); continue; }
+    atts.push({ id, name:f.name, type:f.type, size:f.size, addedAt:new Date().toISOString(), ghPending:true });
   }
+  if (errors.length) toast(errors.join('; '), true);
+  if (!atts.length) { if (event.target) event.target.value=''; return; }
+  const txt = document.getElementById('inbox-input').value.trim() || `Anexo: ${atts[0].name}`;
+  STATE.inbox.unshift({ id:uid(), text:txt, status:'pending', type:'note', dim:'', sub:'', attachments:atts, created:Date.now() });
+  save();
+  document.getElementById('inbox-input').value = '';
+  if (event.target) event.target.value = '';
+  clearSuggestionBox();
+  renderInbox(); updateInboxBadge();
+  toast('Anexo capturado');
 }
 
 function filterInbox(type, btn) {
@@ -8436,7 +8537,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.67.0';
+const APP_VERSION = '3.68.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -10985,7 +11086,7 @@ function getSubName(dimId, subId) {
 }
 
 // ═══════════════════════════════════════════
-// ANEXOS (base64, localStorage, até 2MB)
+// ANEXOS (arquivos no repositório privado de dados, até 10 MB; v3.68.0)
 // ═══════════════════════════════════════════
 function handleTaskAttach(event) { handleAttach(event, 'task-attachments-data', 'task-attachments-preview', 'task'); }
 function handleEventAttach(event) { handleAttach(event, 'event-attachments-data', 'event-attachments-preview', 'event'); }
@@ -10995,37 +11096,26 @@ async function handleAttach(event, dataId, previewId, type) {
   if (!files.length) return;
   let current = [];
   try { current = JSON.parse(document.getElementById(dataId)?.value || '[]'); } catch(e){}
-  const LOCAL_MAX = 2 * 1024 * 1024; // anexos ficam no próprio aparelho (base64): até 2MB cada
-  let errors = [];
-  let pending = files.length;
-
-  files.forEach(file => {
-    if (file.size > LOCAL_MAX) {
-      errors.push(`${file.name} excede 2MB`);
-      pending--;
-      if (!pending) finish();
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      current.push({
-        id: uid(), name: file.name, type: file.type, size: file.size,
-        data: e.target.result, addedAt: new Date().toISOString()
-      });
-      pending--;
-      if (!pending) finish();
-    };
-    reader.readAsDataURL(file);
-  });
-
-  function finish() {
-    if (errors.length) toast(errors.join('; '), true);
-    document.getElementById(dataId).value = JSON.stringify(current);
-    renderAttachmentPreview(previewId, current, type);
-    if (event.target) event.target.value = '';
+  const errors = [];
+  let added = 0;
+  for (const file of files) {
+    if (file.size > ATT_MAX) { errors.push(`${file.name} excede 10 MB`); continue; }
+    const id = uid();
+    try { await idbSet(attKey(id), file); }
+    catch(e) { errors.push(`${file.name}: não consegui guardar neste aparelho`); continue; }
+    current.push({ id, name: file.name, type: file.type, size: file.size, addedAt: new Date().toISOString(), ghPending: true });
+    added++;
   }
+  if (errors.length) toast(errors.join('; '), true);
+  else if (added && !ghIsConnected()) toast('Anexo guardado neste aparelho. Conecte o GitHub em Configurações para ele subir e abrir nos outros aparelhos.');
+  document.getElementById(dataId).value = JSON.stringify(current);
+  renderAttachmentPreview(previewId, current, type);
+  if (event.target) event.target.value = '';
 }
 
+function _attClick(a) {
+  return encodeURIComponent(JSON.stringify({ id: a.id, name: a.name, type: a.type, driveLink: a.webViewLink || undefined }));
+}
 function renderAttachmentPreview(previewId, attachments, type) {
   const el = document.getElementById(previewId);
   if (!el) return;
@@ -11034,38 +11124,37 @@ function renderAttachmentPreview(previewId, attachments, type) {
     const icon = isImg ? '🖼' : a.type?.includes('pdf') ? '📄' : '📎';
     const sizeKB = a.size ? Math.round(a.size / 1024) : '?';
     const isDrive = !!a.driveId;
-    const badge = isDrive ? '<span style="font-size:.65rem;background:var(--bg-success);color:var(--text-success);padding:1px 4px;border-radius:3px;margin-left:3px">☁</span>' : '';
-    const clickData = isDrive
-      ? encodeURIComponent(JSON.stringify({driveLink:a.webViewLink,name:a.name,type:a.type}))
-      : encodeURIComponent(JSON.stringify({data:a.data,type:a.type,name:a.name}));
-    return `<div class="chip" style="max-width:170px;overflow:hidden;text-overflow:ellipsis;cursor:pointer" title="${a.name}${isDrive?' (Google Drive)':''}" onclick="openAttachment('${clickData}')">
-      ${icon}${badge} <span style="max-width:80px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle">${a.name}</span>
+    const onGh = !!a.ghPath;
+    const badge = isDrive ? '<span style="font-size:.65rem;background:var(--bg-success);color:var(--text-success);padding:1px 4px;border-radius:3px;margin-left:3px">☁</span>'
+      : onGh ? '<span title="No GitHub" style="font-size:.65rem;background:var(--bg-success);color:var(--text-success);padding:1px 4px;border-radius:3px;margin-left:3px">☁</span>'
+      : (a.ghPending ? '<span title="Aguardando envio ao GitHub" style="font-size:.65rem;padding:1px 4px;margin-left:3px">⏳</span>' : '');
+    return `<div class="chip" style="max-width:170px;overflow:hidden;text-overflow:ellipsis;cursor:pointer" title="${_esc(a.name)}${isDrive?' (Google Drive)':onGh?' (GitHub)':''}" onclick="openAttachment('${_attClick(a)}')">
+      ${icon}${badge} <span style="max-width:80px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle">${_esc(a.name)}</span>
       <span class="text-muted" style="font-size:.7rem">${sizeKB}KB</span>
       <button onclick="event.stopPropagation();removeAttachment('${previewId}','${a.id}',this)" style="border:none;background:transparent;cursor:pointer;padding:0 2px;color:var(--text3)">✕</button>
     </div>`;
   }).join('');
 }
 
-function openAttachment(encoded) {
+async function openAttachment(encoded) {
+  let att;
+  try { att = JSON.parse(decodeURIComponent(encoded)); } catch(e) { toast('Erro ao abrir anexo', true); return; }
+  // Anexo antigo no Drive — abre pelo link salvo
+  if (att.driveLink) { window.open(att.driveLink, '_blank'); return; }
+  // Referência viva no STATE (traz o base64 antigo ou o caminho no GitHub); anexo ainda não salvo usa só o que veio do toque
+  const full = attAllRefs().find(x => x.id === att.id) || att;
+  const t = full.type || att.type || '';
+  const win = (t.startsWith('image/') || t.includes('pdf')) ? window.open('', '_blank') : null; // abre já, no toque, para o navegador não bloquear
   try {
-    const att = JSON.parse(decodeURIComponent(encoded));
-    // Anexo no Drive — abre direto no Google Drive viewer
-    if (att.driveLink) {
-      window.open(att.driveLink, '_blank');
-      return;
-    }
-    if (att.type?.startsWith('image/')) {
-      const win = window.open('', '_blank');
-      win.document.write(`<html><body style="margin:0;background:#000;display:flex;justify-content:center;align-items:center;min-height:100vh"><img src="${att.data}" style="max-width:100%;max-height:100vh">
-
-</body></html>`);
-    } else {
-      const a = document.createElement('a');
-      a.href = att.data;
-      a.download = att.name;
-      a.click();
-    }
-  } catch(e) { toast('Erro ao abrir anexo', true); }
+    let blob = null;
+    if (_attIsB64(full)) blob = await (await fetch(full.data)).blob();
+    else blob = await attGetBlob(full);
+    if (!blob) throw new Error('Este arquivo ainda não está neste aparelho. Conecte o GitHub e sincronize.');
+    const url = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: t }));
+    if (win) { win.location = url; }
+    else { const a = document.createElement('a'); a.href = url; a.download = full.name || att.name || 'arquivo'; document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch(e) { if (win) win.close(); toast(e.message || 'Erro ao abrir anexo', true); }
 }
 
 function removeAttachment(previewId, attachId, btn) {
@@ -11082,7 +11171,7 @@ function renderAttachmentChips(attachments) {
   if (!attachments?.length) return '';
   return attachments.map(a => {
     const icon = a.type?.startsWith('image/') ? '🖼' : a.type?.includes('pdf') ? '📄' : '📎';
-    return `<span class="chip" style="cursor:pointer;font-size:.75rem" onclick="openAttachment('${encodeURIComponent(JSON.stringify({data:a.data,type:a.type,name:a.name}))}')">${icon} ${a.name}</span>`;
+    return `<span class="chip" style="cursor:pointer;font-size:.75rem" onclick="openAttachment('${_attClick(a)}')">${icon} ${_esc(a.name)}</span>`;
   }).join('');
 }
 
