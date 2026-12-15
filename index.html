@@ -8963,7 +8963,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.81.0';
+const APP_VERSION = '3.82.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -9492,9 +9492,17 @@ function oppDecide(id, decision) {
         location: '', notes: `${app.program || ''}${st.when ? ' · ' + st.when : ''}\nVeio do radar de oportunidades.`, recurrence: 'none', recurDays: [], recurUntil: '', exceptions: [],
         dim: 'profissional', sub: '', attachments: [], created: Date.now(), updatedAt: Date.now(), oppKey: key, travelBefore: 0, travelAfter: 0 });
     });
-    const plan = dl
-      ? _editalPlanTasks({ items: [] }, dl, app.company)
-      : [{ key: 'first', title: app.company + ': abrir a página, salvar o link e anotar o prazo', minutes: 10, due: todayStr(), priority: 'medium', notes: 'Primeiro passo de 10 min. Só isso já conta.' }];
+    // v3.82.0: a tarefa principal é INSCREVER-SE, com dia certo; antes ficava escondida em "conferir tudo e enviar a inscrição"
+    const nm = (app.program || app.company).slice(0, 90);
+    const left = dl ? _daysUntil(dl) : null;
+    let insDue;
+    if (dl) { insDue = left <= 5 ? _dateAdd(dl, -1) : [_dateAdd(dl, -3), _dateAdd(today0, 5)].sort()[0]; if (insDue < today0) insDue = today0; }
+    else insDue = _dateAdd(today0, 3);
+    const plan = [
+      { key: 'first', title: `${app.company}: abrir a página oficial, conferir requisitos e anotar o prazo`, minutes: 10, due: today0, priority: left !== null && left <= 5 ? 'urgent' : 'high', notes: 'Primeiro passo de 10 min. Só isso já conta.' },
+      { key: 'inscrever', title: dl ? `INSCREVER-SE: ${nm} (${app.company})` : `Cadastrar interesse: ${nm} (${app.company})`, minutes: dl ? 40 : 15, due: insDue,
+        priority: left !== null && left <= 5 ? 'urgent' : 'high', notes: dl ? `Último dia da inscrição: ${formatDate(dl)}. Faça antes, não no último dia.` : 'Sem prazo divulgado: cadastre o interesse para ser avisada quando abrir.' }
+    ];
     // tarefa de preparo 2 dias antes de cada etapa com data exata
     (it.stages || []).forEach((st, i) => {
       if (!st.date || st.date < today0 || st.kind !== 'etapa') return;
