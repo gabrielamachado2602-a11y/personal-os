@@ -740,9 +740,6 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
         <span class="nav-icon">↑</span> Restaurar backup (.json)
         <input type="file" accept=".json" style="display:none" onchange="importData(event)">
       </label>
-      <button class="nav-item nav-subitem" onclick="exportAnalysisReport()" title="Exportar relatório para análise no Claude">
-        <span class="nav-icon">◈</span> Exportar para análise
-      </button>
     </div>
     <button class="nav-item" onclick="navigate('settings')" id="nav-settings">
       <span class="nav-icon">⚙</span> Configurações
@@ -7314,136 +7311,6 @@ function doImport(mode) {
   setTimeout(() => location.reload(), 1000);
 }
 
-function exportAnalysisReport() {
-  const now = new Date();
-  const today = now.toISOString().slice(0,10);
-  const m = now.getMonth(), y = now.getFullYear();
-  const monthLabel = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m];
-
-  // Financial
-  const txns = STATE.transactions.filter(t => t.date && t.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));
-  const income  = txns.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
-  const expense = txns.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);
-
-  // Goals
-  const goalsByStatus = { not_started:0, in_progress:0, at_risk:0, done:0, paused:0 };
-  STATE.goals.forEach(g => { goalsByStatus[g.status] = (goalsByStatus[g.status]||0)+1; });
-
-  // Tasks
-  const tasksByStatus = { todo:0, in_progress:0, done:0, blocked:0 };
-  STATE.tasks.forEach(t => { tasksByStatus[t.status] = (tasksByStatus[t.status]||0)+1; });
-  const overdueTasks = STATE.tasks.filter(t => t.status!=='done' && t.due && t.due < today);
-
-  // Habits
-  const habitsDoneToday = STATE.habits.filter(h => STATE.habitLogs.some(l => l.habitId===h.id && l.date===today && l.done)).length;
-
-  // Energy
-  const recentEnergy = STATE.energyLogs.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,7);
-  const avgEnergy = recentEnergy.length ? Math.round(recentEnergy.reduce((s,e)=>s+e.level,0)/recentEnergy.length*10)/10 : null;
-
-  // Social
-  const publishedThisMonth = STATE.posts.filter(p=>p.status==='published'&&p.date&&p.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`)).length;
-  const scheduledPosts = STATE.posts.filter(p=>p.status==='scheduled').length;
-
-  const lines = [
-    '# Relatório de Análise — Personal OS 2027',
-    `Data: ${now.toLocaleString('pt-BR')}`,
-    '',
-    '---',
-    '',
-    '## 📊 Resumo Geral',
-    `- Metas cadastradas: ${STATE.goals.length} (${goalsByStatus.in_progress} em andamento, ${goalsByStatus.at_risk} em risco, ${goalsByStatus.done} concluídas)`,
-    `- Projetos ativos: ${STATE.projects.filter(p=>p.status==='active').length}`,
-    `- Tarefas: ${STATE.tasks.length} total (${tasksByStatus.todo} pendentes, ${tasksByStatus.in_progress} em andamento, ${tasksByStatus.done} concluídas)`,
-    `- Tarefas em atraso: ${overdueTasks.length}`,
-    `- Hábitos: ${STATE.habits.length} cadastrados, ${habitsDoneToday} concluídos hoje`,
-    `- Energia média (últimos 7 dias): ${avgEnergy !== null ? avgEnergy + '/10' : 'sem registros'}`,
-    '',
-    '---',
-    '',
-    `## 💰 Financeiro — ${monthLabel}/${y}`,
-    `- Receitas: R$ ${income.toFixed(2).replace('.',',')}`,
-    `- Despesas: R$ ${expense.toFixed(2).replace('.',',')}`,
-    `- Saldo: R$ ${(income-expense).toFixed(2).replace('.',',')}`,
-    `- Total de lançamentos: ${STATE.transactions.length}`,
-    `- Metas financeiras: ${STATE.finGoals.length}`,
-  ];
-
-  // Goals detail
-  if (STATE.goals.length) {
-    lines.push('', '---', '', '## 🎯 Metas em andamento ou em risco');
-    STATE.goals.filter(g=>['in_progress','at_risk'].includes(g.status)).forEach(g => {
-      const dim = STATE.dimensions.find(d=>d.id===g.dim);
-      const pct = g.type==='quantitative'&&g.target>0 ? Math.round((g.current||0)/g.target*100) : null;
-      lines.push(`- **${g.title}** [${dim?.name||'sem dimensão'}]${pct!==null?' — '+pct+'%':''}${g.status==='at_risk'?' ⚠ EM RISCO':''}`);
-    });
-  }
-
-  // Tasks detail
-  if (overdueTasks.length) {
-    lines.push('', '---', '', '## ⏰ Tarefas em atraso');
-    overdueTasks.forEach(t => {
-      const dim = STATE.dimensions.find(d=>d.id===t.dim);
-      lines.push(`- **${t.title}** — prazo: ${t.due} [${dim?.name||'sem dimensão'}]`);
-    });
-  }
-
-  // Habits
-  if (STATE.habits.length) {
-    lines.push('', '---', '', '## ◉ Hábitos');
-    STATE.habits.forEach(h => {
-      const logs30 = STATE.habitLogs.filter(l=>l.habitId===h.id&&l.date>=new Date(now-30*86400000).toISOString().slice(0,10)&&l.done).length;
-      lines.push(`- **${h.title}**: ${logs30} registros nos últimos 30 dias`);
-    });
-  }
-
-  // Energy log
-  if (recentEnergy.length) {
-    lines.push('', '---', '', '## ◊ Energia (últimos 7 registros)');
-    recentEnergy.forEach(e => lines.push(`- ${e.date}: ${e.level}/10${e.note?' — '+e.note:''}`));
-  }
-
-  // Social
-  if (STATE.platforms.length) {
-    lines.push('', '---', '', '## ◈ Redes Sociais');
-    STATE.platforms.forEach(p => {
-      const latestM = STATE.socialMetrics.filter(m=>m.platform===p.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
-      lines.push(`- **${p.name}**: ${latestM ? latestM.followers.toLocaleString('pt-BR')+' seguidores ('+latestM.date+')' : 'sem métricas'}`);
-    });
-    lines.push(`- Posts publicados em ${monthLabel}: ${publishedThisMonth}`);
-    lines.push(`- Posts agendados: ${scheduledPosts}`);
-  }
-
-  // Financial goals
-  if (STATE.finGoals.length) {
-    lines.push('', '---', '', '## ◇ Metas Financeiras');
-    STATE.finGoals.forEach(g => {
-      const pct = g.target>0 ? Math.min(100,Math.round((g.current||0)/g.target*100)) : 0;
-      lines.push(`- **${g.name}**: R$ ${(g.current||0).toFixed(2).replace('.',',')} / R$ ${g.target.toFixed(2).replace('.',',')} (${pct}%)${g.deadline?' — prazo: '+g.deadline:''}`);
-    });
-  }
-
-  // Inbox
-  if (STATE.inbox.length) {
-    const pending = STATE.inbox.filter(i=>!i.processed);
-    lines.push('', '---', '', `## 📥 Inbox (${pending.length} pendentes de ${STATE.inbox.length} total)`);
-    pending.slice(0,10).forEach(i => lines.push(`- ${i.text}`));
-    if (pending.length > 10) lines.push(`... e mais ${pending.length-10} itens`);
-  }
-
-  lines.push('', '---', '', `*Exportado em ${now.toLocaleString('pt-BR')} pelo Personal OS 2027*`);
-
-  const text = lines.join('\n');
-  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `personalOS_relatorio_${todayStr()}.md`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  toast('Relatório exportado — cole no Claude para análise!');
-}
-
 // ═══════════════════════════════════════════
 // HELPERS
 // ═══════════════════════════════════════════
@@ -8718,7 +8585,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.71.0';
+const APP_VERSION = '3.71.1';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
