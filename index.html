@@ -2498,7 +2498,7 @@ function load() {
     // Garantir arrays obrigatórios
     const arrays = ['inbox','goals','projects','tasks','events','habits','habitLogs',
       'energyLogs','transactions','finGoals','posts','socialMetrics','socialGoals',
-      'pendingImport','inboxRules','bodyComp','mealLog','cycleLog','subHistory','calNotes','applications','books','performanceLogs','finPlan'];
+      'pendingImport','inboxRules','bodyComp','mealLog','cycleLog','subHistory','calNotes','applications','books','performanceLogs','finPlan','oppDecisions'];
     arrays.forEach(k => { if (!Array.isArray(STATE[k])) STATE[k] = []; });
     // Migration: ensure each dimension has subs array
     STATE.dimensions.forEach(d => { if (!d.subs) d.subs = []; });
@@ -2829,6 +2829,7 @@ async function _ghPullInner() {
   _ghHasPulled = true;
   _ghLastPullAt = Date.now();
   renderAll();
+  setTimeout(() => { try { oppRefresh(); } catch (e) {} }, 800);
   const n = (k) => Array.isArray(remote[k]) ? remote[k].length : 0;
   return { found: true, tasks: n('tasks'), goals: n('goals'), events: n('events') };
 }
@@ -8585,7 +8586,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.72.0';
+const APP_VERSION = '3.73.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -8841,6 +8842,7 @@ function _appGoalOptions(sel) {
 function renderPipeline() {
   const c = document.getElementById('page-pipeline');
   if (!c) return;
+  try { oppRefresh(); } catch (e) {}
   const apps = STATE.applications || [];
   const active = apps.filter(a => !a.outcome);
   const closed = apps.filter(a => a.outcome);
@@ -8901,6 +8903,7 @@ function renderPipeline() {
       <div class="stat-card"><div class="stat-label">Próximos 7 dias</div><div class="stat-value" style="color:${overdue.length ? 'var(--danger)' : 'inherit'}">${next7.length}</div><div class="stat-sub">${overdue.length ? overdue.length + ' etapa(s) passaram' : 'etapas marcadas'}</div></div>
       <div class="stat-card"><div class="stat-label">Passaram da inscrição</div><div class="stat-value">${applied ? Math.round(advanced / applied * 100) + '%' : '—'}</div><div class="stat-sub">${advanced} de ${applied} avançaram</div></div>
     </div>
+    ${oppSuggestHTML()}
     <div class="tabs" style="max-width:320px">
       <button class="tab ${_pipeView === 'board' ? 'active' : ''}" onclick="_pipeView='board';renderPipeline()">Em andamento</button>
       <button class="tab ${_pipeView === 'closed' ? 'active' : ''}" onclick="_pipeView='closed';renderPipeline()">Encerradas (${closed.length})</button>
@@ -8913,6 +8916,168 @@ function renderPipeline() {
       </div>`
       : _pipeView === 'board' ? board : `<div class="card">${closedList}</div>`}
   `;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  v3.72.0 — SUGERIDAS PELO RADAR (oportunidades dentro do Pipeline)
+//  O Claude grava oportunidades/lista.json no repositório PRIVADO de dados (só informação
+//  pública das vagas, nada pessoal). O app só LÊ esse arquivo. As respostas da usuária ficam
+//  em STATE.oppDecisions (lista com id: sincroniza pelo repositório e entra no backup).
+// ═══════════════════════════════════════════════════════════
+const OPP_PATH = 'oportunidades/lista.json';
+const OPP_CACHE_KEY = 'personalOS_oppCache';
+const OPP_TYPES = { trainee: 'Trainee', fellowship: 'Fellowship', bolsa: 'Bolsa', participacao: 'Participação' };
+let _oppData = null, _oppLoading = false, _oppErr = '', _oppAt = 0;
+
+// Valida e limpa o arquivo (formato oportunidades-v1). Devolve null se o formato não for o esperado.
+function oppSanitize(raw) {
+  if (!raw || typeof raw !== 'object' || raw.personalOS !== 'oportunidades-v1' || !Array.isArray(raw.items)) return null;
+  const out = { generatedAt: /^\d{4}-\d{2}-\d{2}$/.test(raw.generatedAt || '') ? raw.generatedAt : '', items: [] };
+  const seen = new Set();
+  raw.items.slice(0, 30).forEach(x => {
+    if (!x || typeof x !== 'object') return;
+    const id = String(x.id || '');
+    const name = String(x.name || '').trim().slice(0, 140);
+    if (!/^[a-z0-9][a-z0-9-]{2,59}$/.test(id) || seen.has(id) || name.length < 3) return;
+    seen.add(id);
+    out.items.push({
+      id, name,
+      org: String(x.org || '').trim().slice(0, 100),
+      type: OPP_TYPES[x.type] ? x.type : 'participacao',
+      scope: x.scope === 'exterior' ? 'exterior' : 'brasil',
+      deadline: /^\d{4}-\d{2}-\d{2}$/.test(x.deadline || '') ? x.deadline : '',
+      what: String(x.what || '').trim().slice(0, 900),
+      link: /^https?:\/\//i.test(String(x.link || '')) ? String(x.link).slice(0, 400) : '',
+      source: String(x.source || '').trim().slice(0, 160)
+    });
+  });
+  return out;
+}
+function oppCache() { try { return oppSanitize(JSON.parse(localStorage.getItem(OPP_CACHE_KEY) || 'null')); } catch (e) { return null; } }
+
+// Lê a lista no repositório de dados (no máximo 1x a cada 5 min, ou ao tocar em ↻)
+async function oppRefresh(force) {
+  if (_oppLoading) return;
+  if (!ghIsConnected()) return;
+  if (!force && _oppAt && Date.now() - _oppAt < 300000) return;
+  _oppLoading = true;
+  try {
+    await ghEnsureRepoOk();
+    const r = await ghApi('/contents/' + OPP_PATH, { headers: { Accept: 'application/vnd.github.raw+json' } });
+    if (r.status === 404) {
+      _oppData = { generatedAt: '', items: [] };
+    } else {
+      if (!r.ok) throw new Error('o GitHub recusou a leitura da lista (' + r.status + ')');
+      let raw;
+      try { raw = JSON.parse(await r.text()); } catch (e) { throw new Error('o arquivo da lista está corrompido'); }
+      const clean = oppSanitize(raw);
+      if (!clean) throw new Error('o arquivo da lista está em formato inesperado');
+      _oppData = clean;
+      try { localStorage.setItem(OPP_CACHE_KEY, JSON.stringify(raw)); } catch (e) {}
+    }
+    _oppErr = '';
+  } catch (e) {
+    _oppErr = e.message || 'falha ao ler a lista';
+  } finally {
+    _oppAt = Date.now();   // também em caso de erro: evita repetir a leitura em laço
+    _oppLoading = false;
+    if (currentPage === 'pipeline') renderPipeline();
+  }
+}
+
+function oppDecided(id) { return (STATE.oppDecisions || []).some(d => d.id === id); }
+function oppPending() {
+  const d = _oppData || oppCache();
+  if (!d) return [];
+  return d.items
+    .filter(it => !oppDecided(it.id) && (!it.deadline || _daysUntil(it.deadline) >= 0))
+    .sort((a, b) => (a.deadline || '9999-99-99').localeCompare(b.deadline || '9999-99-99'));
+}
+
+function oppCardHTML(it) {
+  const dl = it.deadline ? _daysUntil(it.deadline) : null;
+  const urgent = dl !== null && dl <= 5;
+  return `<div style="display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--border)">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <span style="font-weight:600">${_esc(it.name)}</span>
+      <span class="badge badge-gray">${OPP_TYPES[it.type]}</span>
+      <span class="badge badge-gray">${it.scope === 'exterior' ? 'Exterior' : 'Brasil'}</span>
+    </div>
+    ${it.org ? `<div class="text-xs text-muted">${_esc(it.org)}</div>` : ''}
+    <div class="text-xs" style="color:${urgent ? 'var(--danger)' : 'var(--text2)'};font-weight:${urgent ? 600 : 400}">${it.deadline ? 'Inscrição até ' + formatDate(it.deadline) + ' (' + _whenLabel(it.deadline) + ')' : 'Prazo ainda não divulgado'}</div>
+    <div class="text-sm" style="line-height:1.5">${_esc(it.what)}</div>
+    ${it.source ? `<div class="text-xs text-muted">Fonte: ${_esc(it.source)}</div>` : ''}
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      ${it.link ? `<a href="${_esc(it.link)}" target="_blank" rel="noopener noreferrer" class="text-xs" style="color:var(--accent)">Abrir a página ↗</a>` : ''}
+      <span style="flex:1"></span>
+      <button class="btn btn-ghost btn-sm" style="border:1px solid var(--border)" onclick="oppDecide('${it.id}','nao')">Não</button>
+      <button class="btn btn-primary btn-sm" onclick="oppDecide('${it.id}','quero')">Quero</button>
+    </div>
+  </div>`;
+}
+
+function oppSuggestHTML() {
+  const items = oppPending();
+  const d = _oppData || oppCache();
+  let body;
+  if (!ghIsConnected()) {
+    body = '<div class="text-sm text-muted">Conecte o GitHub em Configurações → Sincronização para receber as sugestões do radar.</div>';
+  } else if (!items.length) {
+    body = `<div class="text-sm text-muted">${_oppLoading ? 'Buscando sugestões…' : _oppErr ? 'Não consegui ler as sugestões: ' + _esc(_oppErr) + '.' : 'Nenhuma sugestão nova no momento. O radar roda todo domingo.'}</div>`;
+  } else {
+    body = items.map(oppCardHTML).join('') + (_oppErr ? `<div class="text-xs text-muted" style="margin-top:8px">Mostrando a última lista salva neste aparelho: ${_esc(_oppErr)}.</div>` : '');
+  }
+  return `<div class="card mb-4" style="border-left:3px solid var(--accent)">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <div class="font-semibold">✨ Sugeridas pelo radar${items.length ? ` (${items.length})` : ''}</div>
+      <span style="flex:1"></span>
+      <button class="btn btn-ghost btn-sm" onclick="oppRefresh(true)" title="Ler a lista de novo">↻</button>
+    </div>
+    <div class="text-xs text-muted" style="margin-bottom:4px">${d && d.generatedAt ? 'Lista de ' + formatDate(d.generatedAt) + ' · ' : ''}O prazo e os requisitos vêm de portais de vagas; confirme no site oficial antes de se inscrever.</div>
+    ${body}
+  </div>`;
+}
+
+// "Quero": cria a candidatura (etapa Interesse) e as tarefas pequenas, que o planejador automático reserva.
+// "Não": só marca como respondida (some da lista).
+function oppDecide(id, decision) {
+  const d = _oppData || oppCache();
+  const it = d && d.items.find(x => x.id === id);
+  if (!it || oppDecided(id)) return;
+  if (!STATE.oppDecisions) STATE.oppDecisions = [];
+  const rec = { id, decision: decision === 'quero' ? 'quero' : 'nao', at: Date.now() };
+  let nTasks = 0;
+  if (rec.decision === 'quero') {
+    if (!STATE.applications) STATE.applications = [];
+    const dl = it.deadline && _daysUntil(it.deadline) >= 0 ? it.deadline : '';
+    const goal = (STATE.goals || []).find(g => /inscri|trainee/i.test(g.title || '') && g.status !== 'done');
+    const app = {
+      id: uid(), created: Date.now(), history: [{ stage: 'interesse', date: todayStr() }],
+      company: it.org || it.name, program: it.name, stage: 'interesse', deadline: dl,
+      nextStep: '', nextDate: '', link: it.link, goalId: goal ? goal.id : '',
+      notes: it.what, editalText: '', briefing: null, oppId: it.id
+    };
+    STATE.applications.push(app);
+    const plan = dl
+      ? _editalPlanTasks({ items: [] }, dl, app.company)
+      : [{ key: 'first', title: app.company + ': abrir a página, salvar o link e anotar o prazo', minutes: 10, due: todayStr(), priority: 'medium', notes: 'Primeiro passo de 10 min. Só isso já conta.' }];
+    const r = _editalCreateTasks(app, plan, 'Radar de oportunidades');
+    app.genAt = Date.now();
+    nTasks = r.created.length;
+    rec.appId = app.id;
+  }
+  STATE.oppDecisions.push(rec);
+  save();
+  if (rec.decision === 'quero') {
+    setTimeout(() => {
+      try { if (typeof autoReserve === 'function') autoReserve(true); } catch (e) {}
+      try { if (typeof refreshCurrentView === 'function') refreshCurrentView(); } catch (e) {}
+    }, 400);
+  }
+  renderPipeline();
+  toast(rec.decision === 'quero'
+    ? `🎯 Adicionada ao Pipeline (Interesse) com ${nTasks} tarefa${nTasks === 1 ? '' : 's'} — veja em Meu dia`
+    : 'Ok, tirei das sugestões');
 }
 
 // ── Análise de edital (v3.60.0) ──────────────────────────────────────────────
@@ -9751,7 +9916,7 @@ renderSubAreaPage = function (subId) {
   const page = document.getElementById('page-subarea');
   if (!sub || !page) return;
   let html = '';
-  if (/processo|seletiv|candidat|trainee/i.test(sub.name)) html = `<div class="card mb-4" style="border-left:3px solid var(--accent);cursor:pointer" onclick="navigate('pipeline')"><div class="font-semibold">🎯 Pipeline de Candidaturas →</div><div class="text-sm text-muted">${(STATE.applications || []).filter(a => !a.outcome).length} candidatura(s) em andamento</div></div>`;
+  if (/processo|seletiv|candidat|trainee/i.test(sub.name)) html = `<div class="card mb-4" style="border-left:3px solid var(--accent);cursor:pointer" onclick="navigate('pipeline')"><div class="font-semibold">🎯 Pipeline de Candidaturas →</div><div class="text-sm text-muted">${(STATE.applications || []).filter(a => !a.outcome).length} candidatura(s) em andamento${oppPending().length ? ' · ✨ ' + oppPending().length + ' sugestão(ões) do radar' : ''}</div></div>`;
   if (/livro|leitura/i.test(sub.name)) html = `<div class="card mb-4" style="border-left:3px solid var(--accent);cursor:pointer" onclick="navigate('books')"><div class="font-semibold">📚 Estante de Leitura →</div><div class="text-sm text-muted">${(STATE.books || []).filter(b => b.status === 'lendo').length} lendo · ${(STATE.books || []).filter(b => b.status === 'quero').length} na fila</div></div>`;
   if (html) {
     const anchor = page.querySelector('.section-header');
