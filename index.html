@@ -6,8 +6,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- v3.65.0: estilos-base que antes ficavam num cabeçalho duplicado fora do <head> real -->
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
-<!-- Google Identity Services -->
-<script src="https://accounts.google.com/gsi/client" async></script>
 <meta name="theme-color" content="#F5F2EC" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1C1E1B" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -761,7 +759,6 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
     </div>
     <div class="topbar-actions">
       <button class="btn btn-ghost btn-sm" id="whatnow-btn" style="border:1px solid var(--border);font-size:.75rem;white-space:nowrap" onclick="openWhatNow()" title="O que eu faço agora?">⚡<span class="hide-mobile"> Agora</span></button>
-      <button id="drive-reconnect-chip" class="btn btn-ghost btn-sm" style="display:none;align-items:center;gap:4px;border:1px solid var(--border);font-size:.75rem" onclick="driveSignIn().catch(()=>{})" title="Reconectar ao Google Drive para sincronizar">☁ Reconectar Drive</button>
       <button id="gh-error-chip" class="btn btn-ghost btn-sm" style="display:none;align-items:center;gap:4px;border:1px solid var(--border);font-size:.75rem;color:var(--danger)" onclick="ghSyncNow().catch(()=>{})" title="A sincronização com o GitHub falhou. Toque para tentar de novo.">⚠ Sync GitHub</button>
       <span class="text-xs text-muted" id="topbar-date"></span>
       <button class="btn btn-primary btn-sm" id="topbar-cta" onclick="openQuickAdd()">+ Novo</button>
@@ -1019,7 +1016,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       <button class="btn btn-primary btn-sm" id="pwa-install-btn" style="display:none" onclick="pwaInstall()">&#x1F4F2; Instalar aplicativo</button>
       <hr class="divider">
       <div class="section-title mb-3">&#x1F501; Sincronização via GitHub</div>
-      <div class="text-xs text-muted mb-2">Funciona em redes que bloqueiam o Google (como o PC do trabalho). Seus dados vão para um repositório <strong>privado</strong> seu (personal-os-data). Use o mesmo método (GitHub ou Drive) em todos os seus aparelhos e conecte primeiro aquele que tem os dados mais atuais.</div>
+      <div class="text-xs text-muted mb-2">Funciona em redes que bloqueiam o Google (como o PC do trabalho). Seus dados vão para um repositório <strong>privado</strong> seu (personal-os-data). Conecte os seus aparelhos com o mesmo token e comece por aquele que tem os dados mais atuais.</div>
       <div id="gh-settings-section">
         <div id="gh-disconnected-view">
           <ol class="text-xs text-muted mb-3" style="padding-left:1.2em;line-height:1.9">
@@ -1043,9 +1040,6 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
           <div id="gh-diag" class="text-xs text-muted mt-3" style="background:var(--surface2);padding:8px 10px;border-radius:7px;line-height:1.7"></div>
         </div>
       </div>
-      <hr class="divider">
-      <div class="section-title mb-3">&#x2601;&#xFE0F; Google Drive</div>
-      <div class="text-xs text-muted mb-2">Sincronize dados e anexos automaticamente no seu Google Drive.</div>
       <!-- Notificações -->
       <hr class="divider">
       <div class="section-title mb-3">🔔 Notificações</div>
@@ -1085,36 +1079,6 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" onclick="notifScheduleAll();showToast('Lembretes agendados para hoje!','success')">🔄 Reagendar lembretes</button>
           <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="notifDisable()">Desativar</button>
-        </div>
-      </div>
-      <div id="drive-settings-section">
-        <div id="drive-disconnected-view">
-          <ul class="text-xs text-muted mb-3" style="padding-left:1.2em;line-height:1.9">
-            <li>Dados sincronizados em tempo real entre dispositivos</li>
-            <li>Anexos (PDFs, imagens) armazenados no Drive</li>
-            <li>Gratuito &#8212; usa seu pr&#xF3;prio Google Drive</li>
-          </ul>
-          <button class="btn btn-primary btn-sm" id="drive-connect-btn" onclick="driveSignIn().catch(()=>{})">
-            Conectar com Google
-          </button>
-        </div>
-        <div id="drive-connected-view" style="display:none">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
-            <div id="drive-user-avatar" style="width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1rem;font-weight:700;flex-shrink:0">G</div>
-            <div>
-              <div id="drive-user-name" style="font-weight:600;font-size:.9rem">Carregando...</div>
-              <div id="drive-user-email" class="text-xs text-muted"></div>
-            </div>
-            <span id="drive-status-badge" style="margin-left:auto;font-size:.7rem;padding:2px 8px;border-radius:10px;background:var(--bg-success);color:var(--text-success)">&#9679; Conectado</span>
-          </div>
-          <div class="text-xs text-muted mb-3" style="background:var(--surface2);padding:7px 10px;border-radius:7px">
-            &#128193; Pasta: <strong>Personal OS 2027</strong> no seu Google Drive
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm" onclick="driveSyncNow()">&#x1F504; Sincronizar agora</button>
-            <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="driveSignOut();refreshDriveSettingsUI()">Desconectar</button>
-          </div>
-          <div id="drive-diag" class="text-xs text-muted mt-3" style="background:var(--surface2);padding:8px 10px;border-radius:7px;line-height:1.7"></div>
         </div>
       </div>
       <div id="app-version-line" class="text-xs text-muted mt-3" style="text-align:right;opacity:.7"></div>
@@ -1793,7 +1757,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
       <div class="text-sm font-semibold mb-2">Fluxo recomendado</div>
       <div class="text-xs text-muted" style="line-height:1.7">
         <strong>1.</strong> No aparelho onde você mexeu, toque em <em>Exportar backup</em>.<br>
-        <strong>2.</strong> Envie o arquivo ao outro aparelho (e-mail para você, Google Drive, WhatsApp, AirDrop…).<br>
+        <strong>2.</strong> Envie o arquivo ao outro aparelho (e-mail para você, WhatsApp, AirDrop…).<br>
         <strong>3.</strong> No outro aparelho, toque em <em>Importar backup</em> e escolha <em>Mesclar</em>.
       </div>
     </div>
@@ -2684,30 +2648,13 @@ function stripAttachments(state) {
 let _lastJson = null, _lastSavedAt = 0, _idbWriting = false, _idbQueued = false, _storageFull = false;
 
 // ═══════════════════════════════════════════════════════════
-//  GOOGLE DRIVE — SINCRONIZAÇÃO (núcleo revisado v3.28.6)
-//  Regras:
-//  1. Nunca envia ao Drive antes de ter baixado o que já está lá nesta sessão.
-//  2. Antes de enviar, confere se outro aparelho mudou o arquivo; se mudou, funde primeiro.
-//  3. Fusão em 3 vias por id: edição mais recente vence (_mt), exclusões são respeitadas.
-//  4. Nenhuma janela do Google abre sem toque do usuário (navegadores bloqueiam).
-//  5. Nenhum token é gravado no aparelho — só a marca "estava conectado".
+//  SINCRONIZAÇÃO — núcleo de fusão (usado pela sincronização via GitHub)
+//  Fusão em 3 vias por id: a edição mais recente vence (_mt) e as exclusões são respeitadas
+//  pela base 'personalOS_syncBase' (ids da última sincronização deste aparelho).
 // ═══════════════════════════════════════════════════════════
 
-function driveScopes() {
-  return DRIVE_SCOPE + ' https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
-}
-let _driveHasPulled = false;        // já baixou do Drive nesta sessão?
-let _driveKnownRemoteMT = null;     // modifiedTime do arquivo no Drive na última leitura/escrita
-let _driveLock = Promise.resolve(); // serializa pull/push
-let _driveLastPush = null;
 const SYNC_BASE_KEY = 'personalOS_syncBase';
 const SYNC_SKIP_KEYS = new Set(['pendingImport']);
-
-function driveExclusive(fn) {
-  const run = _driveLock.then(fn, fn);
-  _driveLock = run.catch(() => {});
-  return run;
-}
 
 // ── Rastreamento de edições: marca _mt quando um registro muda ──
 let _syncSigCache = null;
@@ -2778,7 +2725,7 @@ function mergeStateFrom(remote) {
   if (remote.settings && typeof remote.settings === 'object') STATE.settings = { ...remote.settings, ...STATE.settings, ...pickNewerSettings(remote.settings) };
 }
 function pickNewerSettings(rs) {
-  // Nome/ano vêm do Drive se este aparelho ainda estiver com o padrão
+  // Nome/ano vêm do repositório se este aparelho ainda estiver com o padrão
   const out = {};
   if (rs.name && (!STATE.settings.name || STATE.settings.name === 'Usuária')) out.name = rs.name;
   return out;
@@ -2790,325 +2737,11 @@ function renderAll() {
   try { renderPage(currentPage, _currentSubId); } catch(e) { console.error('renderAll:', e); }
 }
 
-// ── Token: só com toque do usuário ──
-function driveRequestToken() {
-  return new Promise((resolve, reject) => {
-    if (!window.google || !google.accounts || !google.accounts.oauth2) {
-      reject(new Error('O Google ainda está carregando. Tente de novo em alguns segundos.')); return;
-    }
-    const client = google.accounts.oauth2.initTokenClient({
-      client_id: GOOGLE_CLIENT_ID,
-      scope: driveScopes(),
-      prompt: '',
-      callback: (resp) => resp.error ? reject(new Error(resp.error_description || resp.error)) : resolve(resp),
-      error_callback: (err) => reject(new Error(
-        err && err.type === 'popup_failed_to_open' ? 'O navegador bloqueou a janela do Google. Permita pop-ups para este site.' :
-        err && err.type === 'popup_closed' ? 'Janela do Google fechada antes de concluir.' :
-        (err && (err.message || err.type)) || 'Falha no login do Google'))
-    });
-    client.requestAccessToken();
-  });
-}
-
-function driveIsConnected() {
-  return _driveEnabled && !!_driveToken && Date.now() < _driveTokenExpiry;
-}
-async function driveEnsureToken() { return driveIsConnected(); } // nunca abre janela em segundo plano
-
-function driveUpdateChip() {
-  const chip = document.getElementById('drive-reconnect-chip');
-  if (!chip) return;
-  let wasOn = false; try { wasOn = localStorage.getItem('personalOS_driveEnabled') === '1'; } catch(e) {}
-  chip.style.display = (wasOn && !driveIsConnected()) ? 'inline-flex' : 'none';
-}
-
-// Conectar / reconectar (precisa ser chamado por um clique)
-function driveSignIn() {
-  return driveRequestToken().then(async (resp) => {
-    _driveToken = resp.access_token;
-    _driveTokenExpiry = Date.now() + ((resp.expires_in || 3600) - 60) * 1000;
-    _driveEnabled = true;
-    try { localStorage.setItem('personalOS_driveEnabled', '1'); } catch(e) {}
-    try {
-      const r = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: 'Bearer ' + _driveToken } });
-      if (r.ok) _driveUser = await r.json();
-    } catch(e) {}
-    driveUpdateChip();
-    refreshDriveSettingsUI();
-    await driveSyncNow(true);
-  }).catch(e => {
-    toast('Google Drive: ' + e.message, true);
-    driveUpdateChip();
-    throw e;
-  });
-}
-
-function driveSignOut() {
-  _driveToken = null; _driveTokenExpiry = 0; _driveEnabled = false;
-  _driveUser = null; _driveDataFileId = null; _driveFolderId = null;
-  _driveHasPulled = false; _driveKnownRemoteMT = null;
-  try { localStorage.removeItem('personalOS_driveEnabled'); } catch(e) {}
-  toast('Drive desconectado.');
-  renderDriveStatus();
-  driveUpdateChip();
-  refreshDriveSettingsUI();
-}
-
-function refreshDriveSettingsUI() {
-  const vl = document.getElementById('app-version-line');
-  if (vl) { vl.textContent = 'Personal OS v' + APP_VERSION; if (!document.getElementById('btn-check-update')) vl.insertAdjacentHTML('afterend', ' <button id="btn-check-update" class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="checkForUpdate()">Procurar atualização</button>'); }
-  const connected = driveIsConnected();
-  const disc = document.getElementById('drive-disconnected-view');
-  const conn = document.getElementById('drive-connected-view');
-  if (!disc || !conn) return;
-  disc.style.display = connected ? 'none' : 'block';
-  conn.style.display = connected ? 'block' : 'none';
-  const btn = document.getElementById('drive-connect-btn');
-  let wasOn = false; try { wasOn = localStorage.getItem('personalOS_driveEnabled') === '1'; } catch(e) {}
-  if (btn) btn.textContent = wasOn ? 'Reconectar com Google' : 'Conectar com Google';
-  if (connected) {
-    const u = _driveUser || {};
-    const nameEl = document.getElementById('drive-user-name');
-    const emailEl = document.getElementById('drive-user-email');
-    const avatarEl = document.getElementById('drive-user-avatar');
-    if (nameEl) nameEl.textContent = u.name || 'Usuário Google';
-    if (emailEl) emailEl.textContent = u.email || '';
-    if (avatarEl) avatarEl.textContent = (u.name || 'G')[0].toUpperCase();
-    setTimeout(driveRenderDiag, 0);
-  }
-}
-
-async function driveApi(url, opt = {}) {
-  const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + _driveToken, ...(opt.headers || {}) } });
-  if (r.status === 401) { _driveToken = null; _driveTokenExpiry = 0; driveUpdateChip(); throw new Error('Sessão do Google expirou — toque em "Reconectar Drive".'); }
-  return r;
-}
-
-async function driveEnsureFolder() {
-  if (_driveFolderId) return _driveFolderId;
-  if (!driveIsConnected()) return null;
-  const q = `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
-  const r = await driveApi(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=createdTime&fields=files(id,name)`);
-  if (!r.ok) throw new Error('Não foi possível acessar o Drive (' + r.status + ')');
-  const data = await r.json();
-  if (data.files && data.files.length > 0) { _driveFolderId = data.files[0].id; return _driveFolderId; }
-  const cr = await driveApi('https://www.googleapis.com/drive/v3/files?fields=id', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' })
-  });
-  if (!cr.ok) throw new Error('Não foi possível criar a pasta no Drive (' + cr.status + ')');
-  _driveFolderId = (await cr.json()).id;
-  return _driveFolderId;
-}
-
-// Arquivo de dados mais recente (se houver cópias duplicadas, usa a última modificada)
-async function driveFindDataFile(folderId) {
-  const q = `name='${DRIVE_DATA_FILENAME}' and '${folderId}' in parents and trashed=false`;
-  const r = await driveApi(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime desc&fields=files(id,modifiedTime,size)`);
-  if (!r.ok) throw new Error('Não foi possível listar o Drive (' + r.status + ')');
-  const d = await r.json();
-  return (d.files && d.files.length) ? d.files[0] : null;
-}
-
-// ── Baixar e fundir (interno, sem trava) ──
-async function _drivePullInner() {
-  const folderId = await driveEnsureFolder();
-  if (!folderId) throw new Error('Drive não conectado');
-  const meta = await driveFindDataFile(folderId);
-  if (!meta) { _driveDataFileId = null; _driveHasPulled = true; return { found: false }; }
-  _driveDataFileId = meta.id;
-  const r = await driveApi(`https://www.googleapis.com/drive/v3/files/${meta.id}?alt=media`);
-  if (!r.ok) throw new Error('Não foi possível baixar os dados do Drive (' + r.status + ')');
-  let remote;
-  try { remote = await r.json(); } catch(e) { throw new Error('Arquivo do Drive está corrompido'); }
-  if (!remote || typeof remote !== 'object' || Array.isArray(remote)) throw new Error('Arquivo do Drive em formato inesperado');
-  mergeStateFrom(remote);
-  syncTrackChanges(false);   // o que veio do Drive não conta como edição deste aparelho
-  migrateAlimToSaude();      // v3.40.1: outro aparelho pode trazer a subárea Alimentação de volta
-  saveLocal();
-  _driveKnownRemoteMT = meta.modifiedTime;
-  _driveHasPulled = true;
-  renderAll();
-  const n = (k) => Array.isArray(remote[k]) ? remote[k].length : 0;
-  return { found: true, tasks: n('tasks'), goals: n('goals'), events: n('events') };
-}
-
-// ── Enviar (interno, sem trava) ──
-async function _drivePushInner() {
-  if (!_driveHasPulled) await _drivePullInner(); // regra 1
-  const folderId = await driveEnsureFolder();
-  if (!folderId) throw new Error('Drive não conectado');
-  const meta = await driveFindDataFile(folderId);
-  if (meta && _driveKnownRemoteMT && meta.modifiedTime !== _driveKnownRemoteMT) {
-    await _drivePullInner(); // regra 2: outro aparelho salvou depois da nossa última leitura
-  }
-  if (meta) _driveDataFileId = meta.id;
-  const content = JSON.stringify(STATE);
-  const initUrl = _driveDataFileId
-    ? `https://www.googleapis.com/upload/drive/v3/files/${_driveDataFileId}?uploadType=resumable&fields=id,modifiedTime`
-    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,modifiedTime';
-  const init = await driveApi(initUrl, {
-    method: _driveDataFileId ? 'PATCH' : 'POST',
-    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'application/json' },
-    body: JSON.stringify(_driveDataFileId ? {} : { name: DRIVE_DATA_FILENAME, parents: [folderId], mimeType: 'application/json' })
-  });
-  if (!init.ok) throw new Error('Drive recusou o envio (' + init.status + ')');
-  const uploadUrl = init.headers.get('Location');
-  let up;
-  if (uploadUrl) {
-    up = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: content });
-  } else {
-    // Plano B: envio multipart (caso o navegador não exponha o endereço do envio resumable)
-    const form = new FormData();
-    form.append('metadata', new Blob([JSON.stringify(_driveDataFileId ? {} : { name: DRIVE_DATA_FILENAME, parents: [folderId], mimeType: 'application/json' })], { type: 'application/json' }));
-    form.append('file', new Blob([content], { type: 'application/json' }));
-    up = await driveApi(_driveDataFileId
-      ? `https://www.googleapis.com/upload/drive/v3/files/${_driveDataFileId}?uploadType=multipart&fields=id,modifiedTime`
-      : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime',
-      { method: _driveDataFileId ? 'PATCH' : 'POST', body: form });
-  }
-  if (!up.ok) throw new Error('Falha ao enviar os dados (' + up.status + ')');
-  const d = await up.json().catch(() => ({}));
-  if (d.id) _driveDataFileId = d.id;
-  if (d.modifiedTime) _driveKnownRemoteMT = d.modifiedTime;
-  syncSaveBase(); // Drive e este aparelho agora estão iguais
-  _driveLastPush = { ok: true, at: new Date(), mb: (content.length / 1048576).toFixed(2) };
-  try { localStorage.removeItem('personalOS_driveDirty'); } catch(e) {}
-  return true;
-}
-
-// ── Funções públicas (com trava) ──
-function drivePull() {
-  return driveExclusive(async () => {
-    renderDriveStatus('syncing');
-    try { const r = await _drivePullInner(); renderDriveStatus('ok'); return r; }
-    catch(e) { renderDriveStatus('error'); throw e; }
-  });
-}
-function drivePush() {
-  return driveExclusive(async () => {
-    renderDriveStatus('syncing');
-    try { await _drivePushInner(); renderDriveStatus('ok'); driveRenderDiag(); return true; }
-    catch(e) {
-      _driveLastPush = { ok: false, at: new Date(), err: e.message };
-      renderDriveStatus('error'); driveRenderDiag(); throw e;
-    }
-  });
-}
-async function driveSyncNow(silentStart) {
-  if (!driveIsConnected()) { return driveSignIn(); } // botão = toque do usuário, pode abrir janela
-  try {
-    const res = await driveExclusive(async () => {
-      renderDriveStatus('syncing');
-      const pulled = await _drivePullInner();
-      await _drivePushInner();
-      return pulled;
-    });
-    renderDriveStatus('ok');
-    driveRenderDiag();
-    toast(`✅ Sincronizado: ${(STATE.tasks||[]).length} tarefas, ${(STATE.goals||[]).length} metas, ${(STATE.events||[]).length} compromissos neste aparelho`);
-    return res;
-  } catch(e) {
-    _driveLastPush = { ok: false, at: new Date(), err: e.message };
-    renderDriveStatus('error');
-    driveRenderDiag();
-    toast('Erro na sincronização: ' + e.message, true);
-    throw e;
-  }
-}
-
-async function driveRenderDiag() {
-  const el = document.getElementById('drive-diag');
-  if (!el) return;
-  const hm = (d) => d.toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
-  const local = `<strong>Neste aparelho:</strong> ${(STATE.tasks||[]).length} tarefas · ${(STATE.goals||[]).length} metas · ${(STATE.events||[]).length} compromissos`;
-  const last = _driveLastPush
-    ? (_driveLastPush.ok ? `<br><strong>Último envio:</strong> ✅ ${hm(_driveLastPush.at)} (${_driveLastPush.mb} MB)`
-                         : `<br><strong>Último envio:</strong> <span style="color:var(--danger)">❌ ${_driveLastPush.err}</span>`)
-    : '<br><strong>Último envio:</strong> nenhum nesta sessão';
-  el.innerHTML = local + last + '<br><strong>No Drive:</strong> verificando...';
-  let remote;
-  try {
-    if (!driveIsConnected()) { el.innerHTML = local + last; return; }
-    const folderId = await driveEnsureFolder();
-    const q = `name='${DRIVE_DATA_FILENAME}' and '${folderId}' in parents and trashed=false`;
-    const r = await driveApi(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime desc&fields=files(id,modifiedTime,size)`);
-    const f = (await r.json()).files || [];
-    remote = f.length
-      ? `<br><strong>No Drive:</strong> arquivo de ${(Number(f[0].size||0)/1048576).toFixed(2)} MB, salvo em ${hm(new Date(f[0].modifiedTime))}${f.length > 1 ? ` · ⚠ ${f.length} cópias (uso a mais recente)` : ''}`
-      : '<br><strong>No Drive:</strong> nenhum arquivo de dados ainda';
-  } catch(e) { remote = '<br><strong>No Drive:</strong> não foi possível verificar'; }
-  el.innerHTML = local + last + remote;
-}
-
-async function driveUploadAttachment(file) {
-  if (!driveIsConnected()) return null;
-  const folderId = await driveEnsureFolder();
-  if (!folderId) return null;
-  // Criar subpasta 'anexos' se não existir
-  let attachFolderId;
-  const q2 = `name='anexos' and '${folderId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`;
-  const r2 = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q2)}&fields=files(id)`, {
-    headers: { Authorization: 'Bearer ' + _driveToken }
-  });
-  const d2 = await r2.json();
-  if (d2.files && d2.files.length > 0) {
-    attachFolderId = d2.files[0].id;
-  } else {
-    const cr = await fetch('https://www.googleapis.com/drive/v3/files', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + _driveToken, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'anexos', mimeType: 'application/vnd.google-apps.folder', parents: [folderId] })
-    });
-    const folder = await cr.json();
-    attachFolderId = folder.id;
-  }
-  // Upload do arquivo
-  const form = new FormData();
-  form.append('metadata', new Blob([JSON.stringify({ name: file.name, parents: [attachFolderId] })], { type: 'application/json' }));
-  form.append('file', file);
-  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink,webContentLink', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + _driveToken },
-    body: form
-  });
-  if (!r.ok) return null;
-  const d = await r.json();
-  return { driveId: d.id, webViewLink: d.webViewLink, webContentLink: d.webContentLink };
-}
-
-// Envio automático ao Drive (3s depois da última alteração)
-function driveSaveDebounced() {
-  try { ghSaveDebounced(); } catch(e) { console.warn('GitHub debounce:', e.message); }
-  try { if (localStorage.getItem('personalOS_driveEnabled') === '1') localStorage.setItem('personalOS_driveDirty', '1'); } catch(e) {}
-  if (!driveIsConnected()) { driveUpdateChip(); return; }
-  if (_driveSyncTimeout) clearTimeout(_driveSyncTimeout);
-  _driveSyncTimeout = setTimeout(() => drivePush().catch(e => console.warn('Drive auto-push:', e.message)), 3000);
-}
-
-function renderDriveStatus(state) {
-  const el = document.getElementById('drive-status-badge');
-  if (!el) return;
-  if (!_driveEnabled) { el.style.display='none'; return; }
-  el.style.display = 'inline-flex';
-  if (state === 'syncing') {
-    el.innerHTML = '<span style="animation:spin 1s linear infinite;display:inline-block">↻</span> Sincronizando...';
-    el.style.background = 'var(--bg-warning)'; el.style.color = 'var(--text-warning)';
-  } else if (state === 'error') {
-    el.innerHTML = '⚠ Erro no sync';
-    el.style.background = 'var(--bg-danger)'; el.style.color = 'var(--text-danger)';
-  } else {
-    el.innerHTML = '☁ Drive';
-    el.style.background = 'var(--bg-success)'; el.style.color = 'var(--text-success)';
-  }
-}
-
-
 // ═══════════════════════════════════════════════════════════
 //  GITHUB — SINCRONIZAÇÃO (v3.65.0)
-//  Alternativa ao Drive para redes que bloqueiam o Google (ex.: PC do trabalho).
-//  Usa a MESMA fusão em 3 vias do Drive (mergeStateFrom), mas grava o arquivo de dados
-//  num repositório PRIVADO (personal-os-data) pela API de conteúdos do GitHub.
+//  Funciona em redes que bloqueiam o Google (ex.: PC do trabalho). Usa a fusão em 3 vias
+//  (mergeStateFrom) e grava o arquivo de dados num repositório PRIVADO (personal-os-data)
+//  pela API de conteúdos do GitHub.
 //  Regras:
 //  1. Nunca envia antes de ter baixado o que já está lá nesta sessão.
 //  2. O envio leva o SHA da versão que lemos; se outro aparelho salvou no meio, o GitHub recusa
@@ -4026,7 +3659,7 @@ function saveLocal() {
 }
 function save() {
   saveLocal();
-  driveSaveDebounced(); // envio automático ao Drive
+  try { ghSaveDebounced(); } catch(e) { console.warn('GitHub debounce:', e.message); } // envio automático ao GitHub
 }
 async function _flushIdb() {
   if (_idbWriting) return;
@@ -4151,7 +3784,7 @@ function renderPage(page, subId) {
     case 'financial': renderFinancial(); break;
     case 'social': renderSocial(); break;
     case 'tempo': renderTempo(); break;
-    case 'settings': renderSettings(); setTimeout(() => { refreshDriveSettingsUI(); refreshNotifSettingsUI(); try { refreshGhSettingsUI(); pwaRefreshUI(); } catch(e) {} }, 50); break;
+    case 'settings': renderSettings(); setTimeout(() => { refreshNotifSettingsUI(); try { refreshGhSettingsUI(); pwaRefreshUI(); } catch(e) {} }, 50); break;
     case 'performance': renderPerformance(); break;
     case 'pipeline': renderPipeline(); break;
     case 'books': renderBooks(); break;
@@ -8836,22 +8469,8 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.65.1';
+const APP_VERSION = '3.66.0';
 
-// ── Google Drive Integration ─────────────────────────────
-const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
-const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-const DRIVE_DATA_FILENAME = 'personal-os-data.json';
-const DRIVE_FOLDER_NAME = 'Personal OS 2027';
-
-let _driveToken = null;         // access token atual
-let _driveTokenExpiry = 0;      // timestamp de expiração
-let _driveDataFileId = null;    // ID do arquivo JSON no Drive
-let _driveFolderId = null;      // ID da pasta no Drive
-let _driveSyncing = false;      // flag anti-duplo
-let _driveEnabled = false;      // usuário conectou o Drive?
-let _driveUser = null;          // { name, email, picture }
-let _driveSyncTimeout = null;   // debounce do auto-save // gravação dupla (IndexedDB + espelho localStorage) contra perda entre versões
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
 
@@ -8902,10 +8521,8 @@ function _initApp() {
   if (STATE.settings.notifEnabled && Notification.permission === 'granted') {
     setTimeout(() => notifScheduleAll(), 2000);
   }
-  // Drive: navegadores bloqueiam a janela do Google sem toque do usuário,
-  // então mostramos o botão "Reconectar Drive" no topo em vez de tentar sozinho.
-  driveUpdateChip();
-  setInterval(driveUpdateChip, 60000);
+  // Limpeza de marcas da integração antiga (removida na v3.66.0)
+  try { ['personalOS_driveEnabled','personalOS_driveDirty','personalOS_gmailEnabled'].forEach(k => localStorage.removeItem(k)); } catch(e) {}
   try { localStorage.removeItem('personalOS_gmailEnabled'); } catch(e) {}
 
   // Extensão Chrome "Personal OS — Analisar Edital":
@@ -11671,54 +11288,28 @@ async function handleAttach(event, dataId, previewId, type) {
   if (!files.length) return;
   let current = [];
   try { current = JSON.parse(document.getElementById(dataId)?.value || '[]'); } catch(e){}
-  const MAX_SIZE = 10 * 1024 * 1024; // 10MB quando Drive conectado, 2MB local
-  const LOCAL_MAX = 2 * 1024 * 1024;
+  const LOCAL_MAX = 2 * 1024 * 1024; // anexos ficam no próprio aparelho (base64): até 2MB cada
   let errors = [];
   let pending = files.length;
-  const useDrive = driveIsConnected();
 
-  if (useDrive) {
-    // Upload direto para o Drive
-    for (const file of files) {
-      if (file.size > MAX_SIZE) { errors.push(`${file.name} excede 10MB`); pending--; continue; }
-      try {
-        toast('⬆ Enviando ' + file.name + ' para o Drive...');
-        const result = await driveUploadAttachment(file);
-        if (result) {
-          current.push({
-            id: uid(), name: file.name, type: file.type, size: file.size,
-            driveId: result.driveId, webViewLink: result.webViewLink,
-            webContentLink: result.webContentLink,
-            addedAt: new Date().toISOString()
-          });
-        } else {
-          errors.push('Erro ao enviar ' + file.name + ' para o Drive');
-        }
-      } catch(e) { errors.push('Erro: ' + file.name); }
+  files.forEach(file => {
+    if (file.size > LOCAL_MAX) {
+      errors.push(`${file.name} excede 2MB`);
       pending--;
+      if (!pending) finish();
+      return;
     }
-    finish();
-  } else {
-    // Fallback: base64 local
-    files.forEach(file => {
-      if (file.size > LOCAL_MAX) {
-        errors.push(`${file.name} excede 2MB (conecte o Drive para arquivos maiores)`);
-        pending--;
-        if (!pending) finish();
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        current.push({
-          id: uid(), name: file.name, type: file.type, size: file.size,
-          data: e.target.result, addedAt: new Date().toISOString()
-        });
-        pending--;
-        if (!pending) finish();
-      };
-      reader.readAsDataURL(file);
-    });
-  }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      current.push({
+        id: uid(), name: file.name, type: file.type, size: file.size,
+        data: e.target.result, addedAt: new Date().toISOString()
+      });
+      pending--;
+      if (!pending) finish();
+    };
+    reader.readAsDataURL(file);
+  });
 
   function finish() {
     if (errors.length) toast(errors.join('; '), true);
@@ -14810,7 +14401,7 @@ planWeek = function (offset) {
 // ── Reserva automática na Agenda ──
 let _autoReserveBusy = false;
 function _canAutoReserve() {
-  // v3.39.2 (escolha da usuária): reserva mesmo antes de sincronizar com o Drive.
+  // v3.39.2 (escolha da usuária): reserva mesmo antes de sincronizar.
   // Se dois aparelhos reservarem a mesma tarefa, a limpeza de duplicadas remove as mais recentes depois da fusão.
   return true;
 }
@@ -15325,7 +14916,7 @@ renderBooks = function () {
   if (host && pg && currentPage === 'subarea') { while (pg.firstChild) host.appendChild(pg.firstChild); }
 };
 // ── v3.41.0 — Projeção financeira (Fase 1) ────────────────────────────────
-// Tudo calculado no aparelho. STATE.finPlan = [{id:'main', ...}] (lista com id → sincroniza pelo Drive).
+// Tudo calculado no aparelho. STATE.finPlan = [{id:'main', ...}] (lista com id → sincroniza entre aparelhos).
 function finPlan() {
   if (!Array.isArray(STATE.finPlan)) STATE.finPlan = [];
   let p = STATE.finPlan.find(x => x && x.id === 'main');
@@ -17459,7 +17050,7 @@ async function checkForUpdate() {
 }
 
 // ── v3.64.0 — Compras em Habitação: cobertura, avisos e importação do chat ───
-// Dados do usuário ficam só no STATE (listas com id, que sincronizam pelo Drive). Nada pessoal no código.
+// Dados do usuário ficam só no STATE (listas com id, que sincronizam entre aparelhos). Nada pessoal no código.
 // STATE.compraItens: { id, nome, grupo: 'mensal'|'reposicao'|'estoque', loja, cat, durDias, qtdPadrao, preco, estoque: 'tem'|'acabou', ativo }
 // STATE.compraNotas: { id, data: 'AAAA-MM-DD', loja, total?, itens: [{ itemId, qtd, preco, desc }] }
 const CMP_MARGEM = 2;   // dias de folga entre "faça o mercado até" e o dia em que o primeiro item acaba
