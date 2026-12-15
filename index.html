@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- v3.65.0: estilos-base que antes ficavam num cabeçalho duplicado fora do <head> real -->
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
-<meta name="theme-color" content="#F5F2EC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#F3EDE6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1C1E1B" media="(prefers-color-scheme: dark)">
 <script>
 // v3.76.0 — tema: 'auto' (segue o aparelho, padrão), 'light' ou 'dark'. Vale só neste aparelho (localStorage, fora do STATE/backup/sincronização).
@@ -17,7 +17,7 @@ function applyTheme(mode, persist) {
     if (mode === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', mode);
     if (persist) { try { if (mode === 'auto') localStorage.removeItem('personalOS_theme'); else localStorage.setItem('personalOS_theme', mode); } catch(e) {} }
     var ms = document.querySelectorAll('meta[name="theme-color"]');
-    var c = { light: '#F5F2EC', dark: '#1C1E1B' };
+    var c = { light: '#F3EDE6', dark: '#1C1E1B' };
     for (var i = 0; i < ms.length; i++) {
       var isDarkMeta = (ms[i].getAttribute('media') || '').indexOf('dark') > -1;
       ms[i].setAttribute('content', mode === 'auto' ? (isDarkMeta ? c.dark : c.light) : c[mode]);
@@ -36,30 +36,34 @@ function applyTheme(mode, persist) {
 <title>Personal OS 2027</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #F5F2EC;            /* Ivory */
-  --surface: #FCFAF6;       /* carta — marfim levemente mais claro */
-  --surface2: #EDE8DD;      /* areia quente suave */
-  --border: #D8D0C3;        /* Warm Sand */
-  --border2: #C7BDAC;
-  --text: #252824;          /* Charcoal */
-  --text2: #6B6557;         /* secundário legível */
-  --text3: #A7A18F;         /* Olive Grey */
-  --accent: #B78C80;        /* Dusty Rose — destaque */
-  --accent-blue: #687789;   /* Profissional & Futuro */
-  --accent-violet: #9B806D; /* Propósito & Impacto */
-  --accent-green: #82917A;  /* Bem-estar & Energia */
-  --accent-amber: #A58A9D;  /* Repertório & Lazer */
-  --danger: #A8574C;        /* terracota discreta */
-  --warning: #BE8F4E;       /* ocre discreto */
-  --success: #6F7968;       /* Sage */
+  /* Tema "Vinho & Couro" (v3.77.0): creme quente + acento oxblood #6E1A0F, textura de couro e brilho de esmalte */
+  --bg: #F3EDE6;
+  --surface: #FBF8F4;
+  --surface2: #EBDFD6;
+  --border: #DCCBBF;
+  --border2: #C9B2A4;
+  --text: #2A1612;
+  --text2: #6E5850;
+  --text3: #A08C82;
+  --accent: #6E1A0F;
+  --accent-blue: #5F6F82;
+  --accent-violet: #8C5E52;
+  --accent-green: #74866C;
+  --accent-amber: #9C7388;
+  --danger: #A33A2C;
+  --warning: #BE8F4E;
+  --success: #6F7968;
   --sidebar-w: 248px;
   --radius: 8px;
   --radius-sm: 5px;
-  --shadow: 0 1px 2px rgba(37,40,36,.04);
-  --shadow-md: 0 8px 24px rgba(37,40,36,.09), 0 2px 6px rgba(37,40,36,.04);
+  --shadow: 0 1px 2px rgba(62,12,8,.06);
+  --shadow-md: 0 10px 26px -8px rgba(110,26,15,.22), 0 2px 6px rgba(62,12,8,.06);
+  --wine-leather: linear-gradient(135deg,#7E2314 0%,#6E1A0F 45%,#4A100A 100%);
+  --wine-lacquer: linear-gradient(180deg,rgba(255,255,255,.34) 0%,rgba(255,255,255,0) 46%),linear-gradient(180deg,#8E2A1B,#5E140B);
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.5 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -109,14 +113,14 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
 
 /* ── TIPOGRAFIA EDITORIAL ── */
 .section-title,.modal-title,.goal-title,.topbar-title,.sidebar-logo p,.empty p,.kanban-card-title-serif{
-  font-family:'Cormorant Garamond',Georgia,'Times New Roman',serif;
-  letter-spacing:0;font-weight:600;
+  font-family:'Playfair Display',Georgia,'Times New Roman',serif;
+  letter-spacing:0;font-weight:500;
 }
 .section-title{font-size:1.4rem;line-height:1.18}
-.topbar-title{font-size:1.2rem;font-weight:600}
+.topbar-title{font-size:1.2rem;font-weight:500}
 .modal-title{font-size:1.35rem}
 .goal-title{font-size:1.2rem}
-.sidebar-logo p{font-size:1.2rem;font-weight:600}
+.sidebar-logo p{font-size:.98rem;font-weight:500}
 /* Números: DM Sans tabular */
 .stat-value,.nav-badge,.goal-indicator,.habit-grid{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 .stat-value{font-family:'DM Sans',sans-serif;letter-spacing:-.01em}
@@ -141,7 +145,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
 /* ── SIDEBAR ── */
 .sidebar-logo{padding:24px 20px 16px;border-bottom:1px solid var(--border)}
 .sidebar-logo h1{font-size:.72rem;font-weight:500;letter-spacing:.18em;color:var(--text3);text-transform:uppercase}
-.sidebar-logo p{font-size:1.2rem;font-weight:600;color:var(--text);margin-top:2px}
+.sidebar-logo p{font-size:.98rem;font-weight:500;color:var(--text);margin-top:2px;white-space:nowrap}
 .sidebar-section{padding:16px 12px 5px;font-size:.66rem;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.12em}
 .nav-item{
   display:flex;align-items:center;gap:10px;
@@ -350,7 +354,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
 .cc-kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:8px 12px;cursor:pointer;min-width:0}
 .cc-kpi:hover{border-color:var(--accent)}
 .cc-kpi-label{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cc-kpi-value{font-family:var(--font-display,serif);font-size:1.45rem;font-weight:600;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cc-kpi-value{font-family:var(--font-display,serif);font-size:1.45rem;font-weight:500;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cc-kpi-sub{font-size:.7rem;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cc-grid{display:grid;grid-template-columns:1.15fr 1fr .9fr;gap:12px}
 .cc-col{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -714,6 +718,18 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(-
 .chip{display:inline-flex;align-items:center;gap:4px;border-radius:99px;font-size:.7rem;padding:2px 8px;border:1px solid var(--border);background:var(--surface2);color:var(--text2)}
 .active-chip{background:var(--text);color:var(--surface);border-color:var(--text)}
 .fin-add-row{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+/* ── TEMA VINHO & COURO (v3.77.0): só cor, textura, sombra e fonte; layout intacto ── */
+.btn-primary{background:var(--wine-lacquer);color:#fff;box-shadow:inset 0 -1px 0 rgba(0,0,0,.25),0 1px 3px rgba(110,26,15,.35)}
+.active-chip{background:var(--wine-lacquer);color:#fff;border-color:#5E140B}
+.card,.stat-card{box-shadow:var(--shadow-md)}
+::selection{background:#6E1A0F;color:#fff}
+.sidebar{background:var(--grain),var(--wine-leather);background-blend-mode:multiply,normal;border-right:none}
+.sidebar,.sidebar *{color:#F6E9E4!important}
+.sidebar .sidebar-logo{border-color:rgba(255,255,255,.14)}
+.sidebar .sidebar-logo h1,.sidebar .sidebar-section{color:#D9B3A8!important}
+.sidebar .nav-item{opacity:.92}
+.sidebar .nav-item:hover,.sidebar .nav-item.active{background:rgba(255,255,255,.13);opacity:1}
+.sidebar .sidebar-bottom{border-color:rgba(255,255,255,.14)}
 </style>
 </head>
 <body>
@@ -8632,7 +8648,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.76.0';
+const APP_VERSION = '3.77.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -12169,7 +12185,7 @@ async function analiseRefresh(force) {
   if (document.getElementById('analise-css')) return;
   const st = document.createElement('style'); st.id = 'analise-css';
   st.textContent = `.an-find{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:12px 0;border-top:1px solid var(--border)}.an-find:first-child{border-top:0;padding-top:2px}
-.an-n{font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-weight:600;font-size:1.4rem;line-height:1;color:var(--accent)}
+.an-n{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-weight:500;font-size:1.4rem;line-height:1;color:var(--accent)}
 .an-tag{display:inline-block;font-size:.66rem;letter-spacing:.04em;text-transform:uppercase;border:1px solid var(--border);border-radius:5px;padding:0 6px;margin-right:6px;color:var(--text2);background:var(--surface)}
 .an-tag.hipotese{border-style:dashed}.an-tag.sugestao{background:var(--accent);border-color:var(--accent);color:#fff}
 .an-line{margin:4px 0;font-size:.9rem}.an-math{color:var(--text2);font-size:.78rem;margin-top:3px}.an-svg{width:100%;max-width:440px;height:auto;display:block}
@@ -12232,8 +12248,8 @@ function analiseHTML(a) {
   const F = a.findings.slice(0, 12).map((f, i) => `<div class="an-find"><div class="an-n">${i + 1}</div><div><div class="font-semibold">${_esc(String(f.title || '').slice(0, 200))}</div>` +
     (Array.isArray(f.items) ? f.items.slice(0, 8) : []).map(it => `<div class="an-line">${_anTag(it.tag)}${_esc(String(it.text || '').slice(0, 900))}</div>`).join('') +
     (f.math ? `<div class="an-math">${_esc(String(f.math).slice(0, 400))}</div>` : '') + '</div></div>').join('');
-  const SEC = a.sections.slice(0, 8).map(sec => `<div class="font-semibold mt-4 mb-2" style="font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-size:1.25rem">${_esc(String(sec.title || '').slice(0, 60))}</div><div class="card mb-3">${(Array.isArray(sec.blocks) ? sec.blocks.slice(0, 30) : []).map(_anBlock).join('')}</div>`).join('');
-  const L = Array.isArray(a.limits) && a.limits.length ? `<div class="font-semibold mt-4 mb-2" style="font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-size:1.25rem">O que esta análise não sabe</div><div class="card mb-3"><ul style="margin:0;padding-left:18px">${a.limits.slice(0, 10).map(x => `<li class="text-sm" style="margin:3px 0">${_esc(String(x).slice(0, 500))}</li>`).join('')}</ul></div>` : '';
+  const SEC = a.sections.slice(0, 8).map(sec => `<div class="font-semibold mt-4 mb-2" style="font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:1.25rem">${_esc(String(sec.title || '').slice(0, 60))}</div><div class="card mb-3">${(Array.isArray(sec.blocks) ? sec.blocks.slice(0, 30) : []).map(_anBlock).join('')}</div>`).join('');
+  const L = Array.isArray(a.limits) && a.limits.length ? `<div class="font-semibold mt-4 mb-2" style="font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:1.25rem">O que esta análise não sabe</div><div class="card mb-3"><ul style="margin:0;padding-left:18px">${a.limits.slice(0, 10).map(x => `<li class="text-sm" style="margin:3px 0">${_esc(String(x).slice(0, 500))}</li>`).join('')}</ul></div>` : '';
   return `<div class="card mb-3">${F || '<div class="text-sm text-muted">Sem achados.</div>'}</div>${SEC}${L}`;
 }
 function _analiseDraw() {
@@ -12247,7 +12263,7 @@ function _analiseDraw() {
   else if (st.status === 'err') banner = 'Não consegui buscar a análise agora (' + _esc(st.err) + ').' + (a ? ' Mostrando a última cópia guardada neste aparelho.' : '');
   const old = a && a.generatedAt && (Date.now() - new Date(a.generatedAt).getTime()) > 10 * 86400000;
   const head = a ? `<div class="text-xs text-muted mb-2">Análise de <strong>${_esc(when(a.generatedAt))}</strong>${a.dataUntil ? ` · dados até ${_esc(when(a.dataUntil))}` : ''}${old ? ' · <span style="color:var(--warning)">⚠ análise antiga: pode não refletir o momento</span>' : ''} · só leitura <button class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="analiseRefresh(true)">↻ Atualizar</button></div>` : '';
-  el.innerHTML = `<div class="font-semibold mb-2" style="font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-size:1.35rem">O que mudou e o que pede atenção</div>` + head +
+  el.innerHTML = `<div class="font-semibold mb-2" style="font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:1.35rem">O que mudou e o que pede atenção</div>` + head +
     (banner ? `<div class="card mb-3 text-sm text-muted">${banner}${st.status !== 'loading' && st.status !== 'nogh' ? ` <button class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="analiseRefresh(true)">↻ Tentar de novo</button>` : ''}</div>` : '') +
     (a ? analiseHTML(a) : '');
 }
