@@ -3122,7 +3122,7 @@ const GH_REPO = 'personal-os-data';
 const GH_FILE = 'personal-os-data.json';
 const GH_TOKEN_KEY = 'personalOS_ghToken';
 const GH_DIRTY_KEY = 'personalOS_ghDirty';
-const GH_PUSH_DELAY = 15000; // 15s: evita um commit a cada toque
+const GH_PUSH_DELAY = 60000; // 60s: evita um commit a cada toque (ao sair do app, envia na hora)
 let _ghHasPulled = false;     // já baixou do GitHub nesta sessão?
 let _ghKnownSha = null;       // SHA do arquivo na última leitura/escrita
 let _ghLock = Promise.resolve();
@@ -3269,11 +3269,11 @@ async function ghSyncNow(silent) {
   }
 }
 
-// Envio automático (15s depois da última alteração)
+// Envio automático (até 60s depois da 1ª alteração pendente; ao sair do app envia na hora)
 function ghSaveDebounced() {
   if (!ghIsConnected()) return;
   try { localStorage.setItem(GH_DIRTY_KEY, '1'); } catch(e) {}
-  if (_ghTimeout) clearTimeout(_ghTimeout);
+  if (_ghTimeout) return; // já há um envio agendado: não adia (o app salva sozinho de tempos em tempos e ficaria sem enviar)
   _ghTimeout = setTimeout(() => { _ghTimeout = null; ghPush().catch(e => console.warn('GitHub auto-push:', e.message)); }, GH_PUSH_DELAY);
 }
 
@@ -8836,7 +8836,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.65.0';
+const APP_VERSION = '3.65.1';
 
 // ── Google Drive Integration ─────────────────────────────
 const GOOGLE_CLIENT_ID = '331242199714-4oep0l3lv7repif92s643kbhn2aleero.apps.googleusercontent.com';
