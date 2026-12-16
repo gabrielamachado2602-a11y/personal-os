@@ -8963,7 +8963,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.82.1';
+const APP_VERSION = '3.82.2';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -9395,8 +9395,16 @@ function oppBadge() {
 
 // v3.82.0: candidaturas que já vieram do radar sem a tarefa "INSCREVER-SE" ganham a tarefa (uma vez só por candidatura)
 function oppBackfillTasks() {
-  const today0 = todayStr(); let n = 0;
+  const today0 = todayStr(); let n = 0, n2 = 0;
   (STATE.applications || []).forEach(a => {
+    // v3.82.2: candidatura do radar sem link recebe o link da vaga; tarefas dela ganham o link na descrição
+    if (a.oppId) {
+      try {
+        const it = ((oppCache() || {}).items || []).find(x => x.id === a.oppId);
+        if (it && it.link && !a.link) a.link = it.link;
+      } catch (e) {}
+      if (a.link) (STATE.tasks || []).forEach(t => { if (t.appId === a.id && t.editalKey && !(t.desc || '').includes(a.link)) { t.desc = ((t.desc || '') + '\n🔗 Link: ' + a.link).trim(); t.updatedAt = Date.now(); n2++; } });
+    }
     if (!a.oppId || a.oppInscTask || a.outcome || a.stage !== 'interesse') return;
     a.oppInscTask = true;   // marca já: se ela apagar a tarefa de propósito, não recriamos
     if (a.deadline && _daysUntil(a.deadline) < 0) return;
@@ -9409,6 +9417,7 @@ function oppBackfillTasks() {
       priority: left !== null && left <= 5 ? 'urgent' : 'high', notes: a.deadline ? `Último dia da inscrição: ${formatDate(a.deadline)}. Faça antes, não no último dia.` : 'Sem prazo divulgado: cadastre o interesse para ser avisada quando abrir.' }], 'Radar de oportunidades');
     n += r.created.length;
   });
+  if (n2 && !n) { try { save(); } catch (e) {} }
   if (n) { try { save(); } catch (e) {} setTimeout(() => { try { if (typeof autoReserve === 'function') autoReserve(true); } catch (e) {} }, 400); try { toast(`🎯 Criei ${n} tarefa(s) "Inscrever-se" que faltavam nas candidaturas do radar`); } catch (e) {} }
   return n;
 }
@@ -9784,7 +9793,7 @@ function _editalCreateTasks(app, plan, origin) {
   plan.forEach(p => {
     const ek = app.id + '|' + p.key;
     if (STATE.tasks.some(t => t.editalKey === ek)) { skipped++; return; }
-    const desc = [origin + ' · candidatura ' + (app.company || ''), p.notes].filter(Boolean).join('\n');
+    const desc = [origin + ' · candidatura ' + (app.company || ''), p.notes, app.link ? '🔗 Link: ' + app.link : ''].filter(Boolean).join('\n');
     const t = {
       id: uid(), title: p.title, desc, due: p.due, priority: p.priority || 'medium',
       status: 'not_started', dim: 'profissional', sub, goalId: app.goalId || '',
