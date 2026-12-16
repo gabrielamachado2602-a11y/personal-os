@@ -7219,8 +7219,9 @@ const IMPACT_COLORS = { alto: 'var(--danger)', medio: 'var(--accent)', rotina: '
 function openPerformanceModal(editId, prefill) {
   document.getElementById('perf-edit-id').value = editId || '';
   document.getElementById('perf-modal-title').textContent = editId ? 'Editar Entrega' : 'Nova Entrega';
-  document.getElementById('perf-what').value = prefill?.what || '';
-  document.getElementById('perf-result').value = prefill?.result || '';
+  // Entregas antigas tinham "o que fez" + "resultado": o resultado passa a fazer parte da versão resumida
+  document.getElementById('perf-what').value = (prefill?.what || '') + (prefill?.result ? ' — ' + prefill.result : '');
+  document.getElementById('perf-star').value = prefill?.star || '';
   document.getElementById('perf-context').value = prefill?.context || '';
   document.getElementById('perf-date').value = prefill?.date || todayStr();
   document.getElementById('perf-competency').value = prefill?.competency || '';
@@ -7241,7 +7242,7 @@ function openPerformanceModal(editId, prefill) {
 
 function savePerformanceLog() {
   const what = document.getElementById('perf-what').value.trim();
-  if (!what) { toast('Descreva o que você fez', true); return; }
+  if (!what) { toast('Escreva a versão resumida da entrega', true); return; }
   const competency = document.getElementById('perf-competency').value;
   if (!competency) { toast('Selecione uma competência', true); return; }
   const id = document.getElementById('perf-edit-id').value || uid();
@@ -7249,7 +7250,8 @@ function savePerformanceLog() {
   const tags = tagsRaw ? tagsRaw.split(',').map(t=>t.trim()).filter(Boolean) : [];
   const log = {
     id, what,
-    result: document.getElementById('perf-result').value.trim(),
+    star: document.getElementById('perf-star').value.trim(),
+    result: '',
     context: document.getElementById('perf-context').value.trim(),
     date: document.getElementById('perf-date').value || todayStr(),
     competency,
@@ -7401,6 +7403,7 @@ function renderPerformance() {
                   </div>
                   <div class="text-sm font-semibold mb-1">${_esc(l.what)}</div>
                   ${l.result?`<div class="text-xs text-muted" style="font-style:italic">→ ${_esc(l.result)}</div>`:''}
+                  ${l.star?`<details class="mt-1"><summary class="text-xs text-muted" style="cursor:pointer">Ver STAR completo</summary><div class="text-sm mt-1" style="white-space:pre-wrap">${_esc(l.star)}</div></details>`:''}
                   ${l.tags&&l.tags.length?`<div class="mt-1">${l.tags.map(t=>`<span class="chip" style="font-size:.7rem;margin-right:3px">#${t}</span>`).join('')}</div>`:''}
                   <div class="flex gap-2 mt-2">
                     <button class="btn btn-ghost btn-sm" onclick="openPerformanceModal('${l.id}', STATE.performanceLogs.find(x=>x.id==='${l.id}'))">Editar</button>
@@ -8963,7 +8966,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.82.2';
+const APP_VERSION = '3.83.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -10076,9 +10079,10 @@ function openPrepModal(id) {
       <div class="font-semibold mb-2">Seus cases para contar (STAR)</div>
       ${cases.length ? cases.map(l => `<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px">
           <div class="text-xs text-muted">${_esc(l.competency || '')}${l.impact === 'alto' ? ' · 🔥 alto impacto' : ''}</div>
+          ${l.star ? `<div class="text-sm mt-1" style="white-space:pre-wrap">${_esc(l.star)}</div>` : `
           ${l.context ? `<div class="text-sm mt-1"><strong>Situação:</strong> ${_esc(l.context)}</div>` : ''}
           <div class="text-sm mt-1"><strong>Ação:</strong> ${_esc(l.what)}</div>
-          ${l.result ? `<div class="text-sm mt-1"><strong>Resultado:</strong> ${_esc(l.result)}</div>` : ''}
+          ${l.result ? `<div class="text-sm mt-1"><strong>Resultado:</strong> ${_esc(l.result)}</div>` : ''}`}
         </div>`).join('')
         : `<div class="text-sm text-muted">Sua Caderneta de Performance ainda está vazia. Bancas de trainee pedem exemplos concretos — registre 3 entregas com resultado em número e elas aparecem aqui.</div>
            <button class="btn btn-ghost btn-sm mt-2" style="border:1px solid var(--border)" onclick="closeModal('modal-prep');openPerformanceModal()">◈ Registrar uma entrega agora</button>`}
@@ -17841,13 +17845,13 @@ renderSubAreaPage = function (subId) {
       <input type="hidden" id="perf-edit-id">
 
       <div>
-        <label class="form-label">O que você fez? <span style="color:var(--danger)">*</span></label>
-        <textarea id="perf-what" rows="2" class="form-input" placeholder="Ex: Conduzi reunião de alinhamento com o time sobre a migração de um sistema..." style="resize:vertical"></textarea>
+        <label class="form-label">Metodologia STAR completa <span class="text-xs text-muted">(Situação, Tarefa, Ação e Resultado — com números sempre que der)</span></label>
+        <textarea id="perf-star" rows="9" class="form-input" placeholder="Situação: ...&#10;Tarefa: ...&#10;Ação: ...&#10;Resultado: ..." style="resize:vertical"></textarea>
       </div>
 
       <div>
-        <label class="form-label">Resultado / Impacto <span class="text-xs text-muted">(tente quantificar: %, R$, dias, nº de pessoas...)</span></label>
-        <textarea id="perf-result" rows="2" class="form-input" placeholder="Ex: Decisão desbloqueada em 1 reunião, evitando 2 semanas de impasse..." style="resize:vertical"></textarea>
+        <label class="form-label">Versão resumida <span style="color:var(--danger)">*</span> <span class="text-xs text-muted">(1 ou 2 frases: o que você fez e o resultado)</span></label>
+        <textarea id="perf-what" rows="2" class="form-input" placeholder="Ex: Conduzi o alinhamento da migração de um sistema e destravei a decisão em 1 reunião, evitando 2 semanas de impasse." style="resize:vertical"></textarea>
       </div>
 
       <div class="grid grid-2" style="gap:12px">
