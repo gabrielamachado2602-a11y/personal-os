@@ -6227,6 +6227,7 @@ function _attachmentOwners(){
     ['events', STATE.events, e=>e.title],
     ['transactions', STATE.transactions, t=>t.desc],
     ['projects', STATE.projects||[], p=>p.title||p.name],
+    ['applications', STATE.applications||[], a=>a.company],
   ];
 }
 function collectAttachments(){
@@ -8997,7 +8998,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.83.1';
+const APP_VERSION = '3.84.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -9276,6 +9277,7 @@ function renderPipeline() {
       ${a.stage === 'interesse' && a.deadline ? `<div class="text-xs" style="margin-top:4px;color:${dl !== null && dl <= 5 ? 'var(--danger)' : 'var(--text3)'}">Inscrição até ${formatDate(a.deadline)}${dl !== null && dl >= 0 ? ` (${_whenLabel(a.deadline)})` : ''}</div>` : ''}
       ${a.stages && a.stages.length ? `<div class="text-xs" style="margin-top:6px"><div style="font-weight:600;margin-bottom:2px">Etapas e datas</div>${oppStagesHTML(a.stages, true)}</div>` : ''}
       ${a.briefing && a.briefing.warnings && a.briefing.warnings.length ? `<div style="margin-top:4px">${a.briefing.warnings.map(w=>`<div style="font-size:.75rem;font-weight:600;color:var(--danger)">${w}</div>`).join('')}</div>` : ''}
+      ${a.attachments && a.attachments.length ? `<div class="text-xs" style="margin-top:4px;color:var(--text3)">📎 ${a.attachments.length} arquivo${a.attachments.length > 1 ? 's' : ''}</div>` : ''}
       ${a.briefing && a.briefing.items && a.briefing.items.length ? (() => { const done = a.briefing.items.filter(i=>i.done).length; const total = a.briefing.items.length; return `<div class="text-xs" style="margin-top:4px;color:var(--text3)">📋 Preparação: ${done}/${total} ${done===total?'✅':''}</div>`; })() : ''}
       <div style="display:flex;gap:4px;margin-top:10px;align-items:center" onclick="event.stopPropagation()">
         <button class="btn btn-ghost btn-sm" style="padding:2px 8px" ${i === 0 ? 'disabled' : ''} onclick="moveApplication('${a.id}',-1)" title="Voltar etapa">◀</button>
@@ -9952,6 +9954,15 @@ function openApplicationModal(id, mode) {
     <div><label class="form-label">Link do edital / portal</label><input id="app-link" class="form-input" value="${v('link')}" placeholder="https://..."></div>
     <div><label class="form-label">Meta relacionada</label><select id="app-goal" class="form-select">${_appGoalOptions(a ? a.goalId : (profGoal ? profGoal.id : ''))}</select></div>
     <div><label class="form-label">Notas <span class="text-xs text-muted">(login do portal NÃO — só o que ajuda a se preparar)</span></label><textarea id="app-notes" rows="3" class="form-input" style="resize:vertical">${a ? _esc(a.notes || '') : ''}</textarea></div>
+    <div class="form-group">
+      <label class="form-label">Anexos <span class="text-muted" style="font-size:.75rem">(currículo, carta, comprovantes, edital em PDF…; até 10 MB por arquivo)</span></label>
+      <div id="app-attachments-preview" class="flex gap-2" style="flex-wrap:wrap;margin-bottom:6px"></div>
+      <label class="btn btn-ghost btn-sm" style="cursor:pointer">
+        + Anexar arquivo
+        <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx" style="display:none" onchange="handleAttach(event,'app-attachments-data','app-attachments-preview','app')">
+      </label>
+      <input type="hidden" id="app-attachments-data" value="${a && a.attachments ? _esc(JSON.stringify(a.attachments)) : '[]'}">
+    </div>
     <div style="border-top:1px solid var(--border);padding-top:12px">
       <label class="form-label">📋 Analisar edital <span class="text-xs text-muted">— cole o texto da página do processo aqui</span></label>
       <textarea id="app-edital-text" rows="4" class="form-input" style="resize:vertical;font-size:.82rem" placeholder="Copie e cole o texto da página do processo seletivo (Ctrl+A, Ctrl+C na página, depois cole aqui)…">${a && a.editalText ? _esc(a.editalText) : ''}</textarea>
@@ -9991,6 +10002,7 @@ function openApplicationModal(id, mode) {
     ${a && a.nextDate ? `<button class="btn btn-ghost" onclick="applicationToAgenda('${a.id}')">📅 Agenda</button>` : ''}
     <button class="btn btn-ghost" onclick="closeModal('modal-application')">Cancelar</button>
     <button class="btn btn-primary" onclick="saveApplication()">Salvar</button>`;
+  renderAttachmentPreview('app-attachments-preview', (a && a.attachments) || [], 'app');
   openModal('modal-application');
   if (mode === 'close') setTimeout(() => { const el = document.querySelector('#modal-application-body [onclick*="closeApplication"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 50);
 }
@@ -10034,6 +10046,10 @@ function saveApplication(opts) {
     editalText: editalText || (a.editalText || ''),
     briefing: briefing
   });
+  // v3.84.0: anexos da candidatura (só atualiza se o campo existe, para nunca apagar anexos por engano)
+  const attEl = document.getElementById('app-attachments-data');
+  if (attEl) { try { a.attachments = JSON.parse(attEl.value || '[]'); } catch(e) {} }
+  a.updatedAt = Date.now();
   if (!existing) STATE.applications.push(a);
   save();
   if (opts && opts.keepOpen) { renderPipeline(); return a; }
