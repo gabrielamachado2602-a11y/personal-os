@@ -2767,6 +2767,20 @@ function syncSaveBase() {
 function mergeStateFrom(remote) {
   if (!remote || typeof remote !== 'object') return;
   const base = syncLoadBase();
+  // v3.83.1 — proteção contra aparelho esvaziado: se várias listas deste aparelho perderam TODOS os itens que o GitHub ainda tem
+  // (e que a última sincronização conhecia), não é exclusão de verdade (é perda de dados local): os itens são recuperados.
+  let emptiedLists = 0;
+  for (const k of Object.keys(remote)) {
+    const rv = remote[k];
+    if (!Array.isArray(rv) || SYNC_SKIP_KEYS.has(k) || !rv.length || !Array.isArray(base[k]) || !base[k].length) continue;
+    if (!rv.every(x => x && typeof x === 'object' && 'id' in x)) continue;
+    const lids = new Set((Array.isArray(STATE[k]) ? STATE[k] : []).map(x => x && x.id));
+    const bset = new Set(base[k]);
+    const lostAll = rv.some(r => bset.has(r.id)) && !rv.some(r => bset.has(r.id) && lids.has(r.id));
+    if (lostAll) emptiedLists++;
+  }
+  const deviceWiped = emptiedLists >= 3;
+  let recovered = 0;
   for (const k of Object.keys(remote)) {
     const rv = remote[k];
     if (!Array.isArray(rv) || SYNC_SKIP_KEYS.has(k)) continue;
@@ -2779,6 +2793,9 @@ function mergeStateFrom(remote) {
     // Proteção: se a fusão apagaria a maior parte dos itens deste aparelho, não apaga nada
     const wouldDelete = lv.filter(l => !rmap.has(l.id) && baseIds.has(l.id)).length;
     const allowDeletes = !(wouldDelete > 5 && wouldDelete > lv.length * 0.5);
+    // v3.83.1: itens do GitHub que este aparelho "perdeu" em massa (>=3 e mais da metade da lista) voltam
+    const lostHere = rv.filter(r => !lmap.has(r.id) && baseIds.has(r.id)).length;
+    const restoreLost = deviceWiped || (lostHere >= 3 && lostHere > baseIds.size * 0.5);
     const out = [];
     for (const l of lv) {
       const r = rmap.get(l.id);
@@ -2788,12 +2805,13 @@ function mergeStateFrom(remote) {
     }
     for (const r of rv) {
       if (lmap.has(r.id)) continue;
-      if (baseIds.has(r.id)) continue; // excluído neste aparelho
+      if (baseIds.has(r.id)) { if (restoreLost) { out.push(r); recovered++; } continue; } // excluído neste aparelho (a menos que seja perda em massa)
       out.push(r);
     }
     STATE[k] = out;
   }
   if (remote.settings && typeof remote.settings === 'object') STATE.settings = { ...remote.settings, ...STATE.settings, ...pickNewerSettings(remote.settings) };
+  if (recovered) { console.warn('Proteção: ' + recovered + ' itens recuperados do GitHub'); try { setTimeout(() => toast('🛟 Este aparelho estava com dados faltando. Recuperei ' + recovered + ' itens do GitHub.'), 600); } catch(e) {} }
 }
 function pickNewerSettings(rs) {
   // Nome/ano vêm do repositório se este aparelho ainda estiver com o padrão
@@ -2829,6 +2847,9 @@ const GH_DIRTY_KEY = 'personalOS_ghDirty';
 const GH_PUSH_DELAY = 60000; // 60s: evita um commit a cada toque (ao sair do app, envia na hora)
 let _ghHasPulled = false;     // já baixou do GitHub nesta sessão?
 let _ghKnownSha = null;       // SHA do arquivo na última leitura/escrita
+let _ghRemoteCount = 0;       // v3.83.1: quantos itens o GitHub tinha na última leitura (trava de envio)
+const GH_ALLOW_SHRINK_KEY = 'personalOS_allowShrink';
+function ghCountItems(o) { let n = 0; for (const k of Object.keys(o || {})) { if (Array.isArray(o[k]) && !SYNC_SKIP_KEYS.has(k) && k !== 'events') n += o[k].length; } return n; }
 let _ghLock = Promise.resolve();
 let _ghLastPush = null;
 let _ghLastPullAt = 0;
@@ -2904,6 +2925,7 @@ async function _ghPullInner() {
   let remote;
   try { remote = JSON.parse(await r.text()); } catch(e) { throw new Error('Arquivo do GitHub está corrompido'); }
   if (!remote || typeof remote !== 'object' || Array.isArray(remote)) throw new Error('Arquivo do GitHub em formato inesperado');
+  _ghRemoteCount = ghCountItems(remote);
   mergeStateFrom(remote);
   syncTrackChanges(false);   // o que veio do GitHub não conta como edição deste aparelho
   migrateAlimToSaude();
@@ -2927,6 +2949,12 @@ async function _ghPushInner() {
     if (meta && meta.sha !== _ghKnownSha) await _ghPullInner(); // outro aparelho salvou depois da nossa leitura
     const sha = meta ? _ghKnownSha : null;
     const content = JSON.stringify(STATE);
+    // v3.83.1 — trava: não envia se este aparelho tem MUITO menos dados que o GitHub (sinal de dados perdidos aqui)
+    let allowShrink = false; try { allowShrink = localStorage.getItem(GH_ALLOW_SHRINK_KEY) === '1'; } catch(e) {}
+    const localCount = ghCountItems(STATE);
+    if (!allowShrink && _ghRemoteCount >= 20 && localCount < _ghRemoteCount * 0.6) {
+      throw new Error('Envio bloqueado por segurança: este aparelho tem ' + localCount + ' itens e o GitHub tem ' + _ghRemoteCount + '. Seus dados no GitHub foram mantidos. Restaure um backup ou use Procurar atualização.');
+    }
     if (meta && content === _ghSyncedContent) { try { localStorage.removeItem(GH_DIRTY_KEY); } catch(e) {} return false; } // nada novo
     const body = { message: 'sync ' + new Date().toISOString(), content: ghToB64(content) };
     if (sha) body.sha = sha;
@@ -2937,6 +2965,8 @@ async function _ghPushInner() {
     const d = await r.json().catch(() => ({}));
     if (d.content && d.content.sha) _ghKnownSha = d.content.sha;
     _ghSyncedContent = content;
+    _ghRemoteCount = ghCountItems(STATE);
+    try { localStorage.removeItem(GH_ALLOW_SHRINK_KEY); } catch(e) {}
     syncSaveBase(); // GitHub e este aparelho agora estão iguais
     _ghLastPush = { ok: true, at: new Date(), mb: (content.length / 1048576).toFixed(2) };
     try { localStorage.removeItem(GH_DIRTY_KEY); } catch(e) {}
@@ -7686,6 +7716,7 @@ function doImport(mode) {
   }
   STATE.lastSync = new Date().toISOString();
   _pendingBackup = null;
+  if (mode === 'replace') lsSet(GH_ALLOW_SHRINK_KEY, '1'); // restaurar backup é decisão explícita: libera um envio menor
   save();
   closeModal('modal-import');
   toast(mode === 'replace' ? 'Backup restaurado! Recarregando...' : 'Dados mesclados! Recarregando...');
@@ -8966,7 +8997,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.83.0';
+const APP_VERSION = '3.83.1';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
