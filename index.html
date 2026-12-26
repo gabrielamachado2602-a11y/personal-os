@@ -8998,7 +8998,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.84.0';
+const APP_VERSION = '3.85.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -17878,6 +17878,108 @@ renderSubAreaPage = function (subId) {
   if (anchor) anchor.insertAdjacentElement('afterend', host); else page.insertAdjacentElement('afterbegin', host);
 };
 
+
+// ── v3.85.0 — Céu de hoje (Command Center) e mês no radar (Inteligência) ──
+// Todo o conteúdo vem de `ceu/ceu-2027.json` no repositório PRIVADO de dados (o app só LÊ). Nada pessoal fica neste código.
+// Cópia em localStorage para abrir offline; não entra no STATE nem no backup.
+const CEU_PATH = 'ceu/ceu-2027.json', CEU_CACHE = 'personalOS_ceu', CEU_TTL = 30 * 60 * 1000;
+let _ceuAt = 0, _ceuBusy = false;
+function ceuData() { try { const j = JSON.parse(localStorage.getItem(CEU_CACHE) || 'null'); return j && j.schema === 'ceu-v1' && j.days && j.months ? j : null; } catch (e) { return null; } }
+async function ceuRefresh() {
+  if (!ghIsConnected() || _ceuBusy || Date.now() - _ceuAt < CEU_TTL) return;
+  _ceuBusy = true;
+  try {
+    const r = await ghApi('/contents/' + CEU_PATH, { headers: { Accept: 'application/vnd.github.raw+json' } });
+    if (r.ok) {
+      const txt = await r.text(); const j = JSON.parse(txt);
+      if (j && j.schema === 'ceu-v1' && txt.length < 400000 && txt !== localStorage.getItem(CEU_CACHE)) {
+        localStorage.setItem(CEU_CACHE, txt);
+        if (currentPage === 'dashboard') renderCommandCenter(); else if (currentPage === 'insights') renderInsights();
+      }
+    }
+    if (r.ok || r.status === 404) _ceuAt = Date.now();
+  } catch (e) { console.warn('[céu]', e); }
+  _ceuBusy = false;
+}
+(function () {
+  const st = document.createElement('style'); st.id = 'ceu-css';
+  st.textContent = `.ceu-cc{flex:none;cursor:pointer;background:var(--accent)!important;border-color:var(--accent)!important;color:#fff;padding:10px 14px}
+.ceu-cc .ceu-h{display:flex;justify-content:space-between;font-family:'Playfair Display',Georgia,serif;font-weight:600;margin-bottom:2px}
+.ceu-cc div{font-size:.85rem;line-height:1.4}.ceu-cc .ceu-m{font-style:italic;opacity:.85;font-size:.78rem}
+[data-theme="dark"] .ceu-cc{background:#6E1A0F!important;border-color:#6E1A0F!important}
+.ceu-sec{margin-top:14px}.ceu-sec h4{font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);margin:0 0 4px}
+.ceu-row{display:grid;grid-template-columns:52px 1fr;gap:8px;font-size:.86rem;padding:3px 0}.ceu-row b{color:var(--accent)}
+.ceu-card{display:grid;grid-template-columns:110px 1fr;gap:8px;font-size:.86rem;padding:6px 0;border-top:1px solid var(--border)}
+.ceu-map{background:var(--surface2);border-radius:10px;padding:10px 12px}`;
+  document.head.appendChild(st);
+})();
+function _ceuDM(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
+function ceuCardHTML(d) {
+  return `<div id="ceu-cc" class="card cc-card ceu-cc" role="button" tabindex="0" onclick="ceuOpen()" onkeydown="if(event.key==='Enter')ceuOpen()">
+    <div class="ceu-h"><span>Céu de hoje</span><span>›</span></div>
+    <div>Bom para ${_esc(d.g)}</div><div>Evite ${_esc(d.a)}</div>
+    ${d.n ? `<div>${_esc(d.n)}</div>` : d.q ? `<div>${_esc(d.q)}</div>` : ''}
+    <div class="ceu-m">no seu mapa: ${_esc(d.m)}</div></div>`;
+}
+function ceuOpen() { navigate('insights'); setTimeout(() => { const el = document.getElementById('ceu-block'); if (el) el.scrollIntoView({ block: 'start' }); }, 80); }
+// tarefas abertas e compromissos do mês que parecem curso/aula/prova (lidos do próprio app, nada é digitado aqui)
+function _ceuRemember(key) {
+  const re = /curso|aula|prova|inscri|matr[ií]cula|certifica/i, seen = new Set(), out = [];
+  const add = (date, title) => { if (date && date.slice(0, 7) === key && date >= todayStr() && re.test(title || '') && !seen.has(title)) { seen.add(title); out.push([date, title]); } };
+  (STATE.tasks || []).filter(_taskOpen).forEach(t => add(t.due, t.title));
+  (STATE.events || []).forEach(e => add(String(e.start || '').slice(0, 10), e.title));
+  return out.sort((a, b) => a[0] < b[0] ? -1 : 1).slice(0, 4);
+}
+function ceuBlockHTML(j) {
+  const today = todayStr(), d = j.days[today], key = today.slice(0, 7), M = j.months[key];
+  if (!d && !M) return '';
+  const sec = (t, h, cls) => h ? `<div class="ceu-sec${cls ? ' ' + cls : ''}"><h4>${t}</h4>${h}</div>` : '';
+  const row = (iso, t) => `<div class="ceu-row"><b>${_ceuDM(iso)}</b><span>${_esc(t)}</span></div>`;
+  const next = [];
+  for (let i = 0; i < 7; i++) { const ds = _dateAdd(today, i), x = j.days[ds]; if (x) next.push(row(ds, `${x.g[0].toUpperCase() + x.g.slice(1)}. Evite ${x.a}.`)); }
+  const nomes = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  let h = `<div id="ceu-block" class="card mb-4" style="scroll-margin-top:70px">
+    <div class="font-semibold">${M ? _esc(nomes[Number(key.slice(5)) - 1]) + ' no radar' : 'Céu dos próximos dias'}</div>`;
+  if (d) h += sec('Hoje', `<div class="text-sm">Bom para ${_esc(d.g)}. Evite ${_esc(d.a)}.</div>${[d.n, d.q, ...(d.r || [])].filter(Boolean).map(t => `<div class="text-sm">${_esc(t)}</div>`).join('')}<div class="text-xs text-muted">no seu mapa: ${_esc(d.m)}</div>`);
+  h += sec('Próximos 7 dias', next.join(''));
+  if (M) {
+    const pos = ['Energia central', 'Acontecimentos', 'Desafio', 'Oportunidade', 'Conselho'];
+    h += sec('Expectativa', `<div>${_esc(M.exp)}</div>`);
+    h += sec('As cartas do mês', (M.cards || []).map((c, i) => `<div class="ceu-card"><span class="text-muted">${pos[i] || ''}</span><span><strong>${_esc(c[0])}</strong> · ${_esc(c[1])}</span></div>`).join('') + `<div class="text-xs text-muted mt-1">Fundo do trimestre — ${_esc(M.quarter)}</div>`);
+    h += sec('Cartas + céu', M.combo ? `<div class="text-sm">${_esc(M.combo)}</div>` : '');
+    h += sec('No seu mapa', (M.map || []).map(x => row(x[0], x[1])).join(''), 'ceu-map');
+    h += sec('Lembre-se', _ceuRemember(key).map(x => row(x[0], x[1])).join(''));
+    h += sec('Atenção', `<div class="text-sm">${_esc(M.att)}</div>`);
+    h += sec('Datas-chave', (M.keys || []).map(x => row(x[0], x[1])).join(''));
+    const w = M.weekends || {}, dias = a => (a || []).join(', ');
+    h += sec('Fins de semana (dias)', [['sair', 'Bons para sair'], ['recluso', 'Melhor recolher'], ['calma', 'Programa tranquilo']].filter(x => (w[x[0]] || []).length).map(x => `<div class="text-sm"><strong>${x[1]}:</strong> ${_esc(dias(w[x[0]]))}</div>`).join(''));
+    h += sec('No fim do mês', `<div class="text-sm text-muted">O que aconteceu de fato?</div>`);
+  }
+  h += sec('O fio do ano', `<div class="text-sm">${_esc(j.thread || '')}</div>`);
+  h += sec('Os grandes de 2027', (j.big || []).map(t => `<div class="text-sm">${_esc(t)}</div>`).join(''));
+  return h + `<div class="text-xs text-muted mt-3">${_esc(j.note || '')}</div></div>`;
+}
+const _origRenderCCV385 = renderCommandCenter;
+renderCommandCenter = function () {
+  const r = _origRenderCCV385.apply(this, arguments);
+  try {
+    const j = ceuData(), d = j && j.days[todayStr()];
+    const list = document.getElementById('cc-now-list'), card = list && list.closest('.card');
+    if (d && card && !document.getElementById('ceu-cc')) { card.insertAdjacentHTML('beforebegin', ceuCardHTML(d)); requestAnimationFrame(() => requestAnimationFrame(_ccFitAll)); }
+    ceuRefresh();
+  } catch (e) { console.warn('[céu]', e); }
+  return r;
+};
+const _origRenderInsightsV385 = renderInsights;
+renderInsights = function () {
+  const r = _origRenderInsightsV385.apply(this, arguments);
+  try {
+    const j = ceuData(), at = document.getElementById('insights-analysis');
+    if (j && at && !document.getElementById('ceu-block')) at.insertAdjacentHTML('afterend', ceuBlockHTML(j));
+    ceuRefresh();
+  } catch (e) { console.warn('[céu]', e); }
+  return r;
+};
 </script>
 <!-- PWA: manifest agora é o arquivo manifest.webmanifest (v3.65.0) -->
 
