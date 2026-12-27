@@ -8998,7 +8998,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.86.0';
+const APP_VERSION = '3.87.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -17233,7 +17233,7 @@ function _mdWeekStrip(d) {
     const hasW = !!workDay(x);
     cells.push(`<button class="md-day${x === d ? ' on' : ''}${x === today ? ' today' : ''}${x < today ? ' past' : ''}" onclick="_wdDate='${x}';renderWorkday()">
       <span class="md-dow">${_WD[xd.getDay()]}</span><span class="md-num">${xd.getDate()}</span>
-      <span class="md-sub">${hasW ? '💼 ' : ''}${timed.length ? _fmtDur(busy) : (allday ? 'dia todo' : 'livre')}</span></button>`);
+      <span class="md-sub">${hasW ? '💼 ' : ''}${timed.length ? _fmtDur(busy) : (allday ? 'dia todo' : 'livre')}</span>${typeof wxWeekTag === 'function' ? wxWeekTag(x) : ''}</button>`);
   }
   return `<div class="md-week">
     <button class="btn btn-ghost btn-sm" onclick="_wdDate='${_dateAdd(mon, -7)}';renderWorkday()" title="Semana anterior">‹</button>
@@ -17307,6 +17307,7 @@ renderWorkday = function () {
     const title = c.querySelector('.section-title'); if (title) title.textContent = 'Meu dia';
     const head = c.querySelector('.section-header');
     if (head) head.insertAdjacentHTML('afterend', _mdWeekStrip(d));
+    try { wxRefresh(); } catch (e) { /* sem clima: segue */ }
     if (!workDay(d)) { // troca o aviso "Sem expediente" pela linha do tempo do dia
       [...c.children].forEach(ch => { if (ch.classList.contains('card') && /Sem expediente neste dia/.test(ch.textContent)) ch.outerHTML = _mdPersonalDayHTML(d); });
     } else {
@@ -17342,7 +17343,9 @@ navigate = function (page) {
 .md-day.past{opacity:.6}
 .md-dow{font-size:.68rem;color:var(--text3);text-transform:uppercase}
 .md-num{font-size:1.05rem}
-.md-sub{font-size:.66rem;color:var(--text2);white-space:nowrap}`;
+.md-sub{font-size:.66rem;color:var(--text2);white-space:nowrap}
+.md-t{font-size:.66rem;color:var(--text3);white-space:nowrap}.md-t.hot{color:var(--accent);font-weight:600}
+.wx-t{width:100%;border-collapse:collapse;font-size:.82rem}.wx-t th,.wx-t td{text-align:left;padding:4px 8px 4px 0;border-bottom:1px solid var(--border)}.wx-t th{font-weight:500;color:var(--text3);font-size:.72rem}`;
   document.head.appendChild(st);
 })();
 
@@ -17918,7 +17921,7 @@ function _ceuDM(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
 // Único acesso externo do app além do GitHub: consulta a previsão no Open-Meteo (gratuito, sem chave).
 // Vai SÓ a coordenada fixa do centro do Rio (pública, não é dado seu). O serviço vê o IP do aparelho, como qualquer site.
 // Cópia em localStorage (`personalOS_wx`); não entra no STATE nem no backup. Sem internet, mostra a última cópia (até 24 h) ou nada.
-const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=-22.9068&longitude=-43.1729&current=temperature_2m,apparent_temperature&daily=temperature_2m_max,temperature_2m_min,apparent_temperature_max&timezone=America%2FSao_Paulo&forecast_days=3';
+const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=-22.9068&longitude=-43.1729&current=temperature_2m,apparent_temperature&daily=temperature_2m_max,temperature_2m_min,apparent_temperature_max&timezone=America%2FSao_Paulo&past_days=92&forecast_days=7';
 const WX_CACHE = 'personalOS_wx', WX_TTL = 3 * 60 * 60 * 1000, WX_STALE = 24 * 60 * 60 * 1000;
 let _wxBusy = false;
 function wxData() {
@@ -17943,10 +17946,74 @@ function wxLineHTML() {
   }
   return `<div class="ceu-w" id="ceu-w">${parts.length ? '🌡 Rio: ' + _esc(parts.join(' · ')) : ''}</div>`;
 }
-function _wxRedraw() { document.querySelectorAll('.ceu-w').forEach(el => { el.outerHTML = wxLineHTML(); }); if (typeof _ccFitAll === 'function') requestAnimationFrame(_ccFitAll); }
+function _wxRedraw() {
+  document.querySelectorAll('.ceu-w').forEach(el => { el.outerHTML = wxLineHTML(); });
+  try {
+    const w = document.querySelector('.md-week'); if (w) w.outerHTML = _mdWeekStrip(_wdDate || todayStr());
+    const b = document.getElementById('wx-block'); if (b) b.outerHTML = wxAnaliseHTML();
+  } catch (e) { /* tela mudou no meio */ } if (typeof _ccFitAll === 'function') requestAnimationFrame(_ccFitAll); }
+// v3.87.0 — calor × produtividade (só leitura) + máxima prevista na faixa da semana do "Meu dia".
+// Mesma consulta (mesmo serviço, mesma coordenada fixa), agora com 92 dias para trás e 7 para frente. Nada novo sai do aparelho.
+const WX_HOT = 34; // °C: "dia muito quente" no Rio (valor padrão meu; não é dado seu)
+function wxMax(ds) {
+  const o = wxData(); if (!o) return null;
+  const t = o.d.daily, i = t.time.indexOf(ds); return i >= 0 ? _wxN(t.temperature_2m_max[i]) : null;
+}
+function wxWeekTag(ds) {
+  const m = wxMax(ds); if (m === null) return '';
+  return `<span class="md-t${m >= WX_HOT ? ' hot' : ''}" title="Máxima ${ds < todayStr() ? 'do dia' : 'prevista'} no Rio">🌡 ${m}°</span>`;
+}
+// por dia (data local): tarefas concluídas, minutos cronometrados, hábitos marcados — tudo lido do próprio app
+function _wxActivity() {
+  const per = {}, g = ds => per[ds] || (per[ds] = { t: 0, m: 0, h: 0 });
+  (STATE.tasks || []).forEach(k => {
+    if (k.status === 'done' && k.completedAt) g(_localDateStr(new Date(Number(k.completedAt)))).t++;
+    (k.timeLogs || []).forEach(l => { const a = Number(l.s), b = Number(l.e); if (a && b > a) g(_localDateStr(new Date(a))).m += (b - a) / 60000; });
+  });
+  (STATE.habitLogs || []).forEach(l => { if (l.done && l.date) g(l.date).h++; });
+  return per;
+}
+function wxStats() {
+  const o = wxData(); if (!o) return null;
+  const T = o.d.daily, today = todayStr(), per = _wxActivity();
+  const bands = [{ k: 'A', n: 'até 29°', d: [] }, { k: 'B', n: '30° a 33°', d: [] }, { k: 'C', n: `${WX_HOT}° ou mais`, d: [] }];
+  let excl = 0, tot = 0;
+  T.time.forEach((ds, i) => {
+    if (ds >= today) return;
+    const mx = _wxN(T.temperature_2m_max[i]); if (mx === null) return;
+    const dow = new Date(ds + 'T12:00:00').getDay(); if (dow === 0 || dow === 6) return; // só dias úteis
+    tot++;
+    const a = per[ds]; if (!a || (!a.t && !a.m && !a.h)) { excl++; return; } // sem nenhum registro: não dá para distinguir folga de "não usei o app"
+    bands[mx >= WX_HOT ? 2 : mx >= 30 ? 1 : 0].d.push(a);
+  });
+  const avg = (arr, f) => arr.length ? arr.reduce((s, x) => s + f(x), 0) / arr.length : 0;
+  bands.forEach(b => { b.n_ = b.d.length; b.t = avg(b.d, x => x.t); b.h = avg(b.d, x => x.m) / 60; b.b = avg(b.d, x => x.h); });
+  return { bands, excl, tot, span: T.time.filter(d => d < today).length };
+}
+function wxAnaliseHTML() {
+  const o = wxData();
+  if (!o || o.d.daily.time.length < 30) return '<div id="wx-block"></div>';
+  const S = wxStats(), fmt = x => x.toFixed(1).replace('.', ',');
+  const [A, B, C] = S.bands, rest = { n_: A.n_ + B.n_, t: (A.t * A.n_ + B.t * B.n_) / Math.max(1, A.n_ + B.n_) };
+  let concl;
+  if (C.n_ < 8 || rest.n_ < 8 || rest.t < 0.5) concl = `Ainda são poucos dias úteis com registro (${C.n_} dias a ${WX_HOT}° ou mais; ${rest.n_} dias mais amenos) para dizer algo com segurança. Preciso de pelo menos 8 de cada.`;
+  else {
+    const r = C.t / rest.t, pct = Math.round(Math.abs(1 - r) * 100);
+    concl = r <= 0.75 ? `Nos dias de ${WX_HOT}° ou mais você concluiu cerca de ${pct}% menos tarefas do que nos mais amenos. Vale jogar o trabalho pesado para dias mais frescos.`
+      : r >= 1.25 ? `Nos dias de ${WX_HOT}° ou mais você concluiu cerca de ${pct}% mais tarefas. Nos seus dados, o calor não está atrapalhando.`
+      : 'Não há diferença clara de tarefas concluídas entre dias muito quentes e mais amenos nos seus dados.';
+  }
+  const row = b => `<tr><td>${b.n}</td><td>${b.n_}</td><td>${b.n_ ? fmt(b.t) : '–'}</td><td>${b.n_ ? fmt(b.h) : '–'}</td><td>${b.n_ ? fmt(b.b) : '–'}</td></tr>`;
+  return `<div id="wx-block" class="card" style="margin-top:14px">
+    <h4 style="margin:0 0 6px">Calor × produtividade</h4>
+    <div class="text-sm" style="margin-bottom:8px">${_esc(concl)}</div>
+    <div style="overflow-x:auto"><table class="wx-t"><thead><tr><th>Máxima do dia</th><th>Dias</th><th>Tarefas/dia</th><th>Horas cronom./dia</th><th>Hábitos/dia</th></tr></thead><tbody>${row(A)}${row(B)}${row(C)}</tbody></table></div>
+    <div class="text-xs text-muted" style="margin-top:8px">Só dias úteis dos últimos ${S.span} dias. ${S.excl} dia(s) sem nenhum registro no app ficaram de fora. Isto mostra coincidência, não prova que o calor seja a causa.</div>
+  </div>`;
+}
 async function wxRefresh() {
   if (_wxBusy || !navigator.onLine) return;
-  const o = wxData(); if (o && Date.now() - o.at < WX_TTL) return;
+  const o = wxData(); if (o && Date.now() - o.at < WX_TTL && o.d.daily.time.length >= 30) return; // cópia antiga (só 3 dias) é refeita
   _wxBusy = true;
   try {
     const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 8000);
@@ -18020,6 +18087,8 @@ renderInsights = function () {
   try {
     const j = ceuData(), at = document.getElementById('insights-analysis');
     if (j && at && !document.getElementById('ceu-block')) at.insertAdjacentHTML('afterend', ceuBlockHTML(j));
+    const an = document.getElementById('ceu-block') || at;
+    if (an && !document.getElementById('wx-block')) an.insertAdjacentHTML('afterend', wxAnaliseHTML());
     ceuRefresh(); wxRefresh();
   } catch (e) { console.warn('[céu]', e); }
   return r;
