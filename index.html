@@ -2587,6 +2587,18 @@ function load() {
     arrays.forEach(k => { if (!Array.isArray(STATE[k])) STATE[k] = []; });
     // Migration: ensure each dimension has subs array
     STATE.dimensions.forEach(d => { if (!d.subs) d.subs = []; });
+    // Migration v3.88.0: junta as subáreas "Filmes" e "Séries" em "Séries e Filmes" (id rep-filmes). Idempotente.
+    // Tudo que apontava para rep-series (notas, tarefas, metas, etc.) passa para rep-filmes; nada é apagado.
+    (function () {
+      const rep = STATE.dimensions.find(d => d.subs.some(x => x.id === 'rep-series')); if (!rep) return;
+      const fil = rep.subs.find(x => x.id === 'rep-filmes'), ser = rep.subs.find(x => x.id === 'rep-series');
+      if (!fil) { ser.id = 'rep-filmes'; ser.name = 'Séries e Filmes'; }
+      else { if (fil.name === 'Filmes') fil.name = 'Séries e Filmes'; rep.subs = rep.subs.filter(x => x.id !== 'rep-series'); }
+      Object.keys(STATE).forEach(k => { if (!Array.isArray(STATE[k])) return; STATE[k].forEach(it => {
+        if (!it || typeof it !== 'object') return;
+        ['sub', 'subId'].forEach(f => { if (it[f] === 'rep-series') { it[f] = 'rep-filmes'; it.updatedAt = Date.now(); } });
+      }); });
+    })();
     // Migration v3.4: identidade visual "Quiet Luxury" — aplica a paleta das dimensões
     const dimColorMap = { profissional:'#687789', proposito:'#9B806D', bemEstar:'#82917A', repertorio:'#A58A9D' };
     const oldDimColors = ['#2563EB','#7C3AED','#059669','#D97706'];
@@ -8998,7 +9010,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.87.0';
+const APP_VERSION = '3.88.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
