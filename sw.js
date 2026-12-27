@@ -1,7 +1,7 @@
 // Personal OS 2027 — Service Worker v3.75.0
 // Estratégia: REDE PRIMEIRO para o app (sempre pega a versão mais nova quando há internet),
 // cache só como reserva quando estiver offline.
-const CACHE_NAME = 'personal-os-v3.85.0';
+const CACHE_NAME = 'personal-os-v3.86.0';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', event => {
   if (url.hostname.endsWith('googleapis.com') || url.hostname.endsWith('google.com') || url.hostname.endsWith('gstatic.com')) return;
 
   // API do GitHub (sincronização) — nunca cacheia, nunca intercepta
-  if (url.hostname === 'api.github.com') return;
+  if (url.hostname === 'api.github.com' || url.hostname === 'api.open-meteo.com') return;
 
   // Fontes — cache primeiro (não mudam)
   if (url.hostname.includes('fonts.g')) {

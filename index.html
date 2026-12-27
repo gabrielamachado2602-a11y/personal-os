@@ -8998,7 +8998,7 @@ function updateTopbarDate() {
 // ═══════════════════════════════════════════
 // INIT — detecção de versão nova
 // ═══════════════════════════════════════════
-const APP_VERSION = '3.85.0';
+const APP_VERSION = '3.86.0';
 
 const VERSION_KEY = 'personalOS2027_version';
 let expandedDims = {}; // estado expandir/recolher das dimensões na barra lateral
@@ -17905,7 +17905,7 @@ async function ceuRefresh() {
   const st = document.createElement('style'); st.id = 'ceu-css';
   st.textContent = `.ceu-cc{flex:none;cursor:pointer;background:var(--accent)!important;border-color:var(--accent)!important;color:#fff;padding:10px 14px}
 .ceu-cc .ceu-h{display:flex;justify-content:space-between;font-family:'Playfair Display',Georgia,serif;font-weight:600;margin-bottom:2px}
-.ceu-cc div{font-size:.85rem;line-height:1.4}.ceu-cc .ceu-m{font-style:italic;opacity:.85;font-size:.78rem}
+.ceu-cc div{font-size:.85rem;line-height:1.4}.ceu-cc .ceu-m{font-style:italic;opacity:.85;font-size:.78rem}.ceu-cc .ceu-w:empty{display:none}.ceu-cc .ceu-w{margin-top:4px;font-size:.8rem}.ceu-w{font-size:.82rem;margin-top:4px}
 [data-theme="dark"] .ceu-cc{background:#6E1A0F!important;border-color:#6E1A0F!important}
 .ceu-sec{margin-top:14px}.ceu-sec h4{font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);margin:0 0 4px}
 .ceu-row{display:grid;grid-template-columns:52px 1fr;gap:8px;font-size:.86rem;padding:3px 0}.ceu-row b{color:var(--accent)}
@@ -17914,12 +17914,56 @@ async function ceuRefresh() {
   document.head.appendChild(st);
 })();
 function _ceuDM(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
+// ── v3.86.0 — Temperatura do dia (Rio) no cartão Céu de hoje ──
+// Único acesso externo do app além do GitHub: consulta a previsão no Open-Meteo (gratuito, sem chave).
+// Vai SÓ a coordenada fixa do centro do Rio (pública, não é dado seu). O serviço vê o IP do aparelho, como qualquer site.
+// Cópia em localStorage (`personalOS_wx`); não entra no STATE nem no backup. Sem internet, mostra a última cópia (até 24 h) ou nada.
+const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=-22.9068&longitude=-43.1729&current=temperature_2m,apparent_temperature&daily=temperature_2m_max,temperature_2m_min,apparent_temperature_max&timezone=America%2FSao_Paulo&forecast_days=3';
+const WX_CACHE = 'personalOS_wx', WX_TTL = 3 * 60 * 60 * 1000, WX_STALE = 24 * 60 * 60 * 1000;
+let _wxBusy = false;
+function wxData() {
+  try {
+    const o = JSON.parse(localStorage.getItem(WX_CACHE) || 'null');
+    if (!o || !o.d || !o.at || Date.now() - o.at > WX_STALE) return null;
+    const d = o.d; if (!d.daily || !Array.isArray(d.daily.time) || !d.daily.time.length) return null;
+    return o;
+  } catch (e) { return null; }
+}
+function _wxN(v) { const n = Number(v); return isFinite(n) ? Math.round(n) : null; }
+function wxLineHTML() {
+  const o = wxData(); if (!o) return '<div class="ceu-w" id="ceu-w"></div>';
+  const d = o.d, t = d.daily, today = todayStr(), parts = [];
+  const i = t.time.indexOf(today);
+  const cur = d.current && _wxN(d.current.temperature_2m), feel = d.current && _wxN(d.current.apparent_temperature);
+  if (i >= 0 && Date.now() - o.at < WX_TTL + 60000 && cur !== null) parts.push(`Agora ${cur}°` + (feel !== null && Math.abs(feel - cur) >= 2 ? ` (sensação ${feel}°)` : ''));
+  if (i >= 0) {
+    const mn = _wxN(t.temperature_2m_min[i]), mx = _wxN(t.temperature_2m_max[i]), ap = _wxN(t.apparent_temperature_max[i]);
+    if (mn !== null && mx !== null) parts.push(`hoje ${mn}°–${mx}°` + (ap !== null && ap >= mx + 2 ? `, sensação de até ${ap}°` : ''));
+    const j = i + 1; if (t.time[j]) { const a = _wxN(t.temperature_2m_min[j]), b = _wxN(t.temperature_2m_max[j]); if (a !== null && b !== null) parts.push(`amanhã ${a}°–${b}°`); }
+  }
+  return `<div class="ceu-w" id="ceu-w">${parts.length ? '🌡 Rio: ' + _esc(parts.join(' · ')) : ''}</div>`;
+}
+function _wxRedraw() { document.querySelectorAll('.ceu-w').forEach(el => { el.outerHTML = wxLineHTML(); }); if (typeof _ccFitAll === 'function') requestAnimationFrame(_ccFitAll); }
+async function wxRefresh() {
+  if (_wxBusy || !navigator.onLine) return;
+  const o = wxData(); if (o && Date.now() - o.at < WX_TTL) return;
+  _wxBusy = true;
+  try {
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch(WX_URL, { cache: 'no-store', signal: ctl.signal }); clearTimeout(to);
+    if (r.ok) {
+      const d = await r.json();
+      if (d && d.daily && Array.isArray(d.daily.time) && d.daily.time.length && Array.isArray(d.daily.temperature_2m_max)) { localStorage.setItem(WX_CACHE, JSON.stringify({ at: Date.now(), d: { current: d.current || null, daily: d.daily } })); _wxRedraw(); }
+    }
+  } catch (e) { /* sem rede ou bloqueado: segue com a cópia, se houver */ }
+  _wxBusy = false;
+}
 function ceuCardHTML(d) {
   return `<div id="ceu-cc" class="card cc-card ceu-cc" role="button" tabindex="0" onclick="ceuOpen()" onkeydown="if(event.key==='Enter')ceuOpen()">
     <div class="ceu-h"><span>Céu de hoje</span><span>›</span></div>
     <div>Bom para ${_esc(d.g)}</div><div>Evite ${_esc(d.a)}</div>
     ${d.n ? `<div>${_esc(d.n)}</div>` : d.q ? `<div>${_esc(d.q)}</div>` : ''}
-    <div class="ceu-m">no seu mapa: ${_esc(d.m)}</div></div>`;
+    <div class="ceu-m">no seu mapa: ${_esc(d.m)}</div>${wxLineHTML()}</div>`;
 }
 function ceuOpen() { navigate('insights'); setTimeout(() => { const el = document.getElementById('ceu-block'); if (el) el.scrollIntoView({ block: 'start' }); }, 80); }
 // tarefas abertas e compromissos do mês que parecem curso/aula/prova (lidos do próprio app, nada é digitado aqui)
@@ -17940,7 +17984,7 @@ function ceuBlockHTML(j) {
   const nomes = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   let h = `<div id="ceu-block" class="card mb-4" style="scroll-margin-top:70px">
     <div class="font-semibold">${M ? _esc(nomes[Number(key.slice(5)) - 1]) + ' no radar' : 'Céu dos próximos dias'}</div>`;
-  if (d) h += sec('Hoje', `<div class="text-sm">Bom para ${_esc(d.g)}. Evite ${_esc(d.a)}.</div>${[d.n, d.q, ...(d.r || [])].filter(Boolean).map(t => `<div class="text-sm">${_esc(t)}</div>`).join('')}<div class="text-xs text-muted">no seu mapa: ${_esc(d.m)}</div>`);
+  if (d) h += sec('Hoje', `<div class="text-sm">Bom para ${_esc(d.g)}. Evite ${_esc(d.a)}.</div>${[d.n, d.q, ...(d.r || [])].filter(Boolean).map(t => `<div class="text-sm">${_esc(t)}</div>`).join('')}<div class="text-xs text-muted">no seu mapa: ${_esc(d.m)}</div>${wxLineHTML()}`);
   h += sec('Próximos 7 dias', next.join(''));
   if (M) {
     const pos = ['Energia central', 'Acontecimentos', 'Desafio', 'Oportunidade', 'Conselho'];
@@ -17966,7 +18010,7 @@ renderCommandCenter = function () {
     const j = ceuData(), d = j && j.days[todayStr()];
     const list = document.getElementById('cc-now-list'), card = list && list.closest('.card');
     if (d && card && !document.getElementById('ceu-cc')) { card.insertAdjacentHTML('beforebegin', ceuCardHTML(d)); requestAnimationFrame(() => requestAnimationFrame(_ccFitAll)); }
-    ceuRefresh();
+    ceuRefresh(); wxRefresh();
   } catch (e) { console.warn('[céu]', e); }
   return r;
 };
@@ -17976,7 +18020,7 @@ renderInsights = function () {
   try {
     const j = ceuData(), at = document.getElementById('insights-analysis');
     if (j && at && !document.getElementById('ceu-block')) at.insertAdjacentHTML('afterend', ceuBlockHTML(j));
-    ceuRefresh();
+    ceuRefresh(); wxRefresh();
   } catch (e) { console.warn('[céu]', e); }
   return r;
 };
